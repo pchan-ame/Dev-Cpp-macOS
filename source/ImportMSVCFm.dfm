@@ -1,6 +1,6 @@
 object ImportMSVCForm: TImportMSVCForm
-  Left = 192
-  Top = 108
+  Left = 915
+  Top = 369
   BorderStyle = bsDialog
   Caption = 'Import MS Visual C++(tm) project'
   ClientHeight = 221
