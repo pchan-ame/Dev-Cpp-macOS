@@ -17,7 +17,7 @@
     Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 }
 
-unit CompileProgressFm;
+unit CompileProgressFrm;
 
 interface
 
@@ -34,33 +34,30 @@ uses
 type
   TCompileProgressForm = class(TForm)
     btnClose: TButton;
-    PageControl1: TPageControl;
-    TabSheet1: TTabSheet;
-    TabSheet2: TTabSheet;
     Memo1: TMemo;
-    Label1: TLabel;
+    infoCompiler: TLabel;
     lblCompiler: TLabel;
-    Label3: TLabel;
+    infoStatus: TLabel;
     lblStatus: TLabel;
-    Label5: TLabel;
+    infoFile: TLabel;
     lblFile: TLabel;
     Bevel1: TBevel;
     Bevel2: TBevel;
     Bevel3: TBevel;
-    Bevel4: TBevel;
-    Label2: TLabel;
-    Label4: TLabel;
+    infoErrors: TLabel;
+    infoWarnings: TLabel;
     lblErr: TLabel;
     lblWarn: TLabel;
     Bevel5: TBevel;
     Bevel6: TBevel;
     pb: TProgressBar;
-    procedure FormShow(Sender: TObject);
     procedure FormClose(Sender: TObject; var Action: TCloseAction);
+    procedure FormCreate(Sender: TObject);
   private
   public
     starttime : cardinal;
     stoptime : cardinal;
+    procedure LoadText;
   end;
 
 var
@@ -68,17 +65,33 @@ var
 
 implementation
 
+uses
+	devcfg, MultiLangSupport;
+
 {$R *.dfm}
 
-procedure TCompileProgressForm.FormShow(Sender: TObject);
+procedure TCompileProgressForm.FormClose(Sender: TObject;var Action: TCloseAction);
 begin
-  PageControl1.ActivePageIndex := 0;
+	Action := caFree;
 end;
 
-procedure TCompileProgressForm.FormClose(Sender: TObject;
-  var Action: TCloseAction);
+procedure TCompileProgressForm.LoadText;
 begin
-  Action := caFree;
+	// Set interface font
+	Font.Name := devData.InterfaceFont;
+	Font.Size := devData.InterfaceFontSize;
+
+	btnClose.Caption:=     Lang[ID_BTN_CANCEL];
+	infoCompiler.Caption:= Lang[ID_CMPRPG_COMPILER];
+	infoStatus.Caption:=   Lang[ID_CMPPRG_STATUS];
+	infoFile.Caption:=     Lang[ID_CMPPRG_FILE];
+	infoErrors.Caption:=   Lang[ID_CMPPRG_ERRORS];
+	infoWarnings.Caption:= Lang[ID_CMPPRG_WARNINGS];
+end;
+
+procedure TCompileProgressForm.FormCreate(Sender: TObject);
+begin
+	LoadText;
 end;
 
 end.

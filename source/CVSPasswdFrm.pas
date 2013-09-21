@@ -17,7 +17,7 @@
     Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 }
 
-unit CVSPasswdFm;
+unit CVSPasswdFrm;
 
 interface
 
@@ -36,7 +36,6 @@ type
     Label1: TLabel;
     txtPass: TEdit;
     btnOK: TButton;
-    Label2: TLabel;
     procedure FormShow(Sender: TObject);
   private
     { Private declarations }
@@ -44,8 +43,8 @@ type
     { Public declarations }
   end;
 
-var
-  CVSPasswdForm: TCVSPasswdForm;
+//var
+//  CVSPasswdForm: TCVSPasswdForm;
 
 implementation
 
@@ -56,8 +55,12 @@ uses
 
 procedure TCVSPasswdForm.FormShow(Sender: TObject);
 begin
-  txtPass.Text := '';
-  txtPass.SetFocus;
+	// Set interface font
+	Font.Name := devData.InterfaceFont;
+	Font.Size := devData.InterfaceFontSize;
+
+	txtPass.Text := '';
+	txtPass.SetFocus;
 end;
 
 end.
