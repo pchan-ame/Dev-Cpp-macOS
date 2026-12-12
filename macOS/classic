@@ -1,0 +1,30 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+base="$HOME/Library/Application Support/DevCpp63"
+export MVK_CONFIG_LOG_LEVEL=0 WINEPREFIX="$base/Prefix" WINEDEBUG=-all WINEDLLOVERRIDES='mscoree,mshtml='
+export PATH="$base/Wine Stable.app/Contents/Resources/wine/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+if [[ ${1:-} == --setup ]]; then
+  installer=${2:-"$HOME/Downloads/Embarcadero_Dev-Cpp_6.3_TDM-GCC_9.2_Setup.exe"}
+  mkdir -p "$base"
+  if [[ ! -x "$base/Wine Stable.app/Contents/Resources/wine/bin/wine" ]]; then
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    curl --fail -L --retry 2 -o "$tmp/wine.tar.xz" https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.0_1/wine-stable-11.0_1-macos-x64.tar.xz
+    (cd "$tmp" && shasum -a 256 -c <<< 'b50dc50ec7f41d58b115a6b685d4d1315ba3c797bd3aa0f49213f2703cb82388  wine.tar.xz')
+    tar xf "$tmp/wine.tar.xz" -C "$base"
+  fi
+  if [[ ! -f "$base/Windows/devcpp.exe" ]]; then
+    shasum -a 256 -c <<< "9ea2f0237e5c72d485f9fa29def3f0a11c51f8b252f650be533e09a5e2ada247  $installer"
+    7zz x -y -o"$base/Windows" "$installer"
+  fi
+  [[ -f "$WINEPREFIX/system.reg" ]] || wine wineboot -u
+  [[ -e "$WINEPREFIX/drive_c/DevCpp" ]] || ln -s "$base/Windows" "$WINEPREFIX/drive_c/DevCpp"
+  exit 0
+fi
+cd "$WINEPREFIX/drive_c/DevCpp"
+if [[ ${1:-} == --wine ]]; then shift; exec wine "$@"; fi
+if [[ $# == 0 ]]; then exec wine 'C:\DevCpp\devcpp.exe'; fi
+files=()
+for src in "$@"; do files+=("$(winepath -w "$src")"); done
+exec wine 'C:\DevCpp\devcpp.exe' "${files[@]}"

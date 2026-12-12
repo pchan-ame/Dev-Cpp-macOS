@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import AppKit
+
+func rgb(_ n: Int) -> NSColor {
+  NSColor(
+    srgbRed: CGFloat(n >> 16) / 255, green: CGFloat(n >> 8 & 255) / 255,
+    blue: CGFloat(n & 255) / 255, alpha: 1)
+}
+let paper = rgb(0x282f32)
+let panelColor = rgb(0x37474f)
+let line = rgb(0x243238)
+let ink = rgb(0xdce7e8)
+let mint = rgb(0xbadbd1)
+let keywords =
+  "alignas alignof and asm auto bool break case catch char class const constexpr consteval constinit continue default delete do double else enum explicit export extern false float for friend goto if inline int long mutable namespace new noexcept nullptr operator private protected public register reinterpret_cast return short signed sizeof static static_cast struct switch template this throw true try typedef typename union unsigned using virtual void volatile while override final requires concept co_await co_return include define"
+  .components(separatedBy: " ")
+let tokens = try! NSRegularExpression(
+  pattern: #"(?m)(//.*|/\*[\s\S]*?\*/)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(^\s*#\s*\w+)|\b("#
+    + keywords.joined(separator: "|") + #")\b|\b(0x[\da-fA-F]+|\d+(?:\.\d+)?)\b|(\b\w+)(?=\s*\()"#)
+let symbolPattern = try! NSRegularExpression(
+  pattern:
+    #"(?m)^\s*(?:(?:class|struct|enum|namespace)\s+([\w:]+)|(?:[\w:<>,*&~]+[ \t]+)+([\w:~]+)\s*\([^;{}]*\)\s*(?:const\s*)?(?:\{|$))"#
+)
+
+class CodeView: NSTextView {
+  var semantic = [String]()
+  override func insertNewline(_ sender: Any?) {
+    let r = selectedRange()
+    let s = string.ns
+    let start = s.lineRange(for: NSRange(location: r.location, length: 0)).location
+    let prefix = s.substring(with: NSRange(location: start, length: r.location - start))
+    let indent = String(prefix.prefix { $0 == " " || $0 == "\t" })
+    let extra = prefix.trim.hasSuffix("{") || prefix.trim.hasSuffix(":")
+    insertText("\n" + indent + (extra ? "\t" : ""), replacementRange: r)
+  }
+  override func completions(
+    forPartialWordRange r: NSRange, indexOfSelectedItem index: UnsafeMutablePointer<Int>?
+  ) -> [String] {
+    let prefix = string.ns.substring(with: r)
+    if !semantic.isEmpty { return semantic.filter { $0.hasPrefix(prefix) } }
+    let words = string.split { !$0.isLetter && !$0.isNumber && $0 != "_" }.map(String.init)
+    return Set(
+      words + keywords + [
+        "std", "cout", "cin", "endl", "vector", "string", "printf", "scanf", "iostream", "size_t",
+      ]
+    ).filter { $0.hasPrefix(prefix) && $0 != prefix }.sorted()
+  }
+}
+
+class Gutter: NSView {
+  weak var doc: Tab?
+  override var isFlipped: Bool { true }
+  var rows = [(Int, CGFloat)]()
+  override func draw(_ dirty: NSRect) {
+    line.setFill()
+    bounds.fill()
+    rows.removeAll()
+    guard let d = doc, let lm = d.text.layoutManager, let tc = d.text.textContainer else { return }
+    let visible = d.scroll.contentView.bounds
+    let glyphs = lm.glyphRange(forBoundingRect: visible, in: tc)
+
+    let attrs: [NSAttributedString.Key: Any] = [
+      .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular),
+      .foregroundColor: rgb(0x83a1ab),
+    ]
+    lm.enumerateLineFragments(forGlyphRange: glyphs) { rect, _, _, range, _ in
+      let num = d.lineNumber(lm.characterIndexForGlyph(at: range.location))
+      let y = rect.minY + d.text.textContainerOrigin.y - visible.minY
+      self.rows.append((num, y))
+      let str = "\(num)" as NSString
+      if d.stops.contains(num) {
+        rgb(0xf24748).setFill()
+        NSBezierPath(ovalIn: NSRect(x: 3, y: y + 3, width: 11, height: 11)).fill()
+      }
+      str.draw(
+        at: NSPoint(x: self.bounds.width - 6 - str.size(withAttributes: attrs).width, y: y + 1),
+        withAttributes: attrs)
+
+    }
+  }
+  override func mouseDown(with event: NSEvent) {
+    let y = convert(event.locationInWindow, from: nil).y
+    if let (n, _) = rows.last(where: { $0.1 <= y }) { doc?.toggle(n) }
+  }
+}
+
+class Tab: NSObject, NSTextViewDelegate {
+  var url: URL?, doc: SourceText, dirty = false, stops = Set<Int>(), bookmarks = Set<Int>()
+  var name: String { (dirty ? "*" : "") + (url?.lastPathComponent ?? "Untitled.cpp") }
+  let scroll = NSScrollView(), gutter = Gutter(), text = CodeView()
+  let folding = Folding()
+  var changed: ((Bool) -> Void)?
+  var symbols = [(String, Int)]()
+  var lineStarts = [0]
+  var currentLine: Int { lineNumber(text.selectedRange().location) }
+  func lineNumber(_ offset: Int) -> Int {
+    var lo = 0
+    var hi = lineStarts.count
+    while lo < hi {
+      let i = (lo + hi) / 2
+      if lineStarts[i] <= offset { lo = i + 1 } else { hi = i }
+    }
+    return max(lo, 1)
+  }
+  func toggle(_ n: Int) {
+    if stops.remove(n) == nil { stops.insert(n) }
+    gutter.needsDisplay = true
+    changed?(false)
+  }
+  func goto(_ n: Int, column: Int = 1) {
+    if !folding.spans.isEmpty { folding.set(false, in: self) }
+    guard n > 0, n <= lineStarts.count else { return }
+    let end = n == lineStarts.count ? text.string.ns.length : lineStarts[n] - 1
+    let r = NSRange(location: min(end, lineStarts[n - 1] + max(column - 1, 0)), length: 0)
+    text.setSelectedRange(r)
+    text.scrollRangeToVisible(r)
+    text.window?.makeFirstResponder(text)
+    text.showFindIndicator(for: text.string.ns.lineRange(for: r))
+  }
+  init(_ source: SourceText, _ file: URL?) {
+    url = file
+    doc = source
+    super.init()
+    text.isRichText = false
+    text.allowsUndo = true
+    text.usesFindBar = true
+    text.isIncrementalSearchingEnabled = true
+    text.isAutomaticQuoteSubstitutionEnabled = false
+    text.isAutomaticDashSubstitutionEnabled = false
+    text.isAutomaticTextReplacementEnabled = false
+    text.isAutomaticSpellingCorrectionEnabled = false
+    text.isContinuousSpellCheckingEnabled = false
+    text.isAutomaticLinkDetectionEnabled = false
+    text.backgroundColor = paper
+    text.insertionPointColor = .white
+    text.textColor = ink
+    text.textContainerInset = NSSize(width: 4, height: 6)
+    text.font = .monospacedSystemFont(
+      ofSize: CGFloat(UserDefaults.standard.integer(forKey: "font").nonzero ?? 14), weight: .regular
+    )
+    text.isHorizontallyResizable = true
+    text.isVerticallyResizable = true
+    text.maxSize = NSSize(width: 1_000_000, height: 10_000_000)
+    text.textContainer?.widthTracksTextView = false
+    text.textContainer?.containerSize = text.maxSize
+    text.autoresizingMask = [.width]
+    text.string = source.value
+    scroll.hasVerticalScroller = true
+    scroll.hasHorizontalScroller = true
+    scroll.documentView = text
+    scroll.backgroundColor = paper
+    scroll.contentView.postsBoundsChangedNotifications = true
+    gutter.doc = self
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification,
+      object: scroll.contentView)
+    text.layoutManager?.delegate = folding
+    text.delegate = self
+    refresh()
+  }
+  @objc func scrolled() { gutter.needsDisplay = true }
+  func textDidChange(_ notification: Notification) {
+    dirty = true
+    if !folding.spans.isEmpty { folding.set(false, in: self) }
+    refresh()
+    changed?(true)
+  }
+  func textViewDidChangeSelection(_ notification: Notification) { changed?(false) }
+  func refresh() {
+    let s = text.string
+    let range = s.full
+    lineStarts = [0] + s.utf16.enumerated().compactMap { $1 == 10 ? $0 + 1 : nil }
+    scrolled()
+    guard let lm = text.layoutManager else { return }
+    lm.removeTemporaryAttribute(.foregroundColor, forCharacterRange: range)
+    let colors = [0x7c949e, 0xc3e88d, 0x82aaff, 0x70b8ef, 0xf5a175, 0xffcb79].map(rgb)
+    tokens.enumerateMatches(in: s, range: range) { hit, _, _ in
+      guard let hit else { return }
+      for i in 1..<hit.numberOfRanges where hit.range(at: i).location != NSNotFound {
+        lm.addTemporaryAttribute(
+          .foregroundColor, value: colors[i - 1], forCharacterRange: hit.range(at: i))
+      }
+    }
+    symbols = symbolPattern.matches(in: s, range: range).map { m in
+      let name = s.ns.substring(with: m.range(at: m.range(at: 1).location != NSNotFound ? 1 : 2))
+      return (name, lineNumber(m.range.location + m.range.length - 1))
+    }
+  }
+}
+extension Int { fileprivate var nonzero: Int? { self == 0 ? nil : self } }

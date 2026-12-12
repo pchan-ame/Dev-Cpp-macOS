@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// macOS counterpart of Compiler.pas, (c) 2004 Bloodshed Software.
+import Foundation
+
+struct Command {
+  let tool: String
+  let args: [String]
+  init(_ tool: String, _ args: [String]) {
+    self.tool = tool
+    self.args = args
+  }
+  var display: String {
+    ([tool] + args).map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }.joined(
+      separator: " ")
+  }
+  func process(in root: URL) -> Process {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: tool)
+    p.currentDirectoryURL = root
+    p.arguments = args
+    return p
+  }
+}
+
+struct Build {
+  let root, output, cache, objectRoot: URL
+  let kind: Int
+  let windows: Bool
+  let customMakefile: URL?
+  let makeIncludes: [String]
+  var commands: [Command] = []
+  var parameters: [String] = []
+  var warnings = [String]()
+  init(
+    file: URL, project: DevProject? = nil, debug: Bool = true, syntax: Bool = false,
+    flags: String = "", windows: Bool = false, profile: Bool = false
+  ) throws {
+    self.windows = windows
+    let dir = project?.root ?? file.deletingLastPathComponent()
+    self.root = dir
+    let target = project?.name ?? file.deletingPathExtension().lastPathComponent
+    let buildCache = dir.appendingPathComponent(".devcpp-mac", isDirectory: true).appendingPathComponent(
+      (windows ? "win-" : "mac-") + target, isDirectory: true)
+    self.cache = buildCache
+    self.kind = Int(project?.get("Type") ?? "1") ?? 1
+    guard [1, 2, 3].contains(kind) || (kind == 0 && windows) else {
+      throw Problem("Windows GUI projects require the Windows toolchain.")
+    }
+    let filename = kind == 2 ? "lib\(target).a" : (kind == 3 ? "lib\(target).dylib" : target)
+    let winName = target.utf8.allSatisfy { $0 < 128 } ? target : "program"
+    var outputDirectory = buildCache
+    var objectsDirectory = buildCache
+    var outputName = windows
+      ? winName + (kind == 3 ? ".dll" : kind == 2 ? ".a" : ".exe") : filename
+    var custom: URL?
+    var includesForMakefile = [String]()
+    var warningList = [String]()
+    if let p = project {
+      if !p.get("ExeOutput").trim.isEmpty {
+        outputDirectory = try p.path(p.get("ExeOutput"))
+        warningList.append("Using project executable output directory: \(outputDirectory.path)")
+      }
+      if !p.get("ObjectOutput").trim.isEmpty {
+        objectsDirectory = try p.path(p.get("ObjectOutput"))
+        warningList.append("Using project object output directory: \(objectsDirectory.path)")
+      }
+      if p.get("OverrideOutput") == "1", !p.get("OverrideOutputName").trim.isEmpty {
+        let name = p.get("OverrideOutputName").trim
+        guard name.ns.lastPathComponent == name, !name.contains("\n"), !name.contains("\r") else {
+          throw Problem("Invalid output filename")
+        }
+        outputName = name
+      }
+      if p.get("UseCustomMakefile") == "1", !p.get("CustomMakefile").trim.isEmpty {
+        custom = try p.path(p.get("CustomMakefile"))
+      }
+      includesForMakefile = try p.get("MakeIncludes").arguments(list: true).map { try p.path($0).path }
+    }
+    self.output = outputDirectory.appendingPathComponent(outputName)
+    self.objectRoot = objectsDirectory
+    self.customMakefile = custom
+    self.makeIncludes = includesForMakefile
+    self.warnings = warningList
+    defer { if windows { commands = commands.map(Self.windowsCommand) } }
+    var sources = [
+      DevProject.Unit(
+        file: file, cpp: file.pathExtension != "c", compile: true, link: true, priority: 1000,
+        overrideBuild: false, buildCommand: "", section: "")
+    ]
+    var shared = try flags.arguments()
+    var ld = [String]()
+    var objects = [String]()
+    if let p = project {
+      sources = try p.units.sorted { $0.priority < $1.priority }
+      parameters = try p.get("CommandLine").arguments()
+      for key in ["Includes", "Libs", "ObjFiles"] {
+        for path in try p.get(key).arguments(list: true) {
+          let full = try p.path(path).path
+          if key == "Includes" {
+            shared += ["-I", full]
+          } else if key == "Libs" {
+            ld += ["-L", full]
+          } else {
+            objects.append(full)
+          }
+        }
+      }
+      ld += try p.get("Linker").arguments()
+      if p.get("CompilerSettings").contains(where: { $0 != "0" }) {
+        warnings.append("Windows compiler set ignored; configure Clang flags in Tools.")
+      }
+    }
+    if let custom {
+      commands = [Command("/usr/bin/make", ["-f", custom.path])]
+      return
+    }
+    if profile {
+      guard windows && kind == 1 else { throw Problem("GPROF requires a TDM-GCC console target.") }
+      shared.append("-pg")
+      ld.append("-pg")
+    }
+    shared += debug ? ["-g", "-O0", "-D__DEBUG__"] : ["-O2"]
+    for (i, u) in sources.enumerated() where u.compile {
+      if u.file.pathExtension.lowercased() == "rc" {
+        guard windows else { throw Problem("Select TDM-GCC for Win32 .rc files.") }
+        let obj = objectRoot.appendingPathComponent("unit\(i).o").path
+        var args = ["-I", u.file.deletingLastPathComponent().path]
+        if let p = project {
+          for path in try p.get("ResourceIncludes").arguments(list: true) {
+            args += ["-I", try p.path(path).path]
+          }
+        }
+        commands.append(Command("windres", args + ["-i", u.file.path, "-O", "coff", "-o", obj]))
+        if u.link { objects.append(obj) }
+        continue
+      }
+      guard ["c", "cc", "cpp", "cxx", "c++", "m", "mm"].contains(u.file.pathExtension.lowercased())
+      else { throw Problem("Unsupported source: \(u.file.lastPathComponent)") }
+      if u.overrideBuild, !u.buildCommand.trim.isEmpty {
+        guard !windows else { throw Problem("Custom unit build commands require a Makefile on Windows.") }
+        commands.append(Command("/bin/zsh", ["-lc", u.buildCommand]))
+        if u.link {
+          objects.append(objectRoot.appendingPathComponent("unit\(i).o").path)
+        }
+        continue
+      }
+      let obj = objectRoot.appendingPathComponent("unit\(i).o").path
+      let language = ["m", "mm"].contains(u.file.pathExtension) ? [] : ["-x", u.cpp ? "c++" : "c"]
+      var args = shared + language
+      if u.cpp { args.append("-std=c++17") }
+      args += try (project?.get(u.cpp ? "CppCompiler" : "Compiler") ?? "").arguments()
+      args += syntax ? ["-fsyntax-only", u.file.path] : ["-c", u.file.path, "-o", obj]
+      commands.append(Command(u.cpp ? "/usr/bin/clang++" : "/usr/bin/clang", args))
+      if u.link { objects.append(obj) }
+    }
+    guard !commands.isEmpty else { throw Problem("No compilable sources") }
+    if syntax { return }
+    guard !objects.isEmpty else { throw Problem("No units enabled for linking") }
+    if kind == 2 {
+      commands.append(Command("/usr/bin/libtool", ["-static", "-o", output.path] + objects))
+    } else {
+      if kind == 0 { ld.append("-mwindows") }
+      if kind == 3 { ld += ["-dynamiclib"] }
+      commands.append(
+        Command(
+          sources.contains(where: { $0.cpp }) ? "/usr/bin/clang++" : "/usr/bin/clang",
+          objects + ld + ["-o", output.path]))
+    }
+  }
+  var makefile: String {
+    let setup = Command("/bin/mkdir", ["-p", cache.path, objectRoot.path, output.deletingLastPathComponent().path])
+    var result = ".PHONY: all\nall:\n"
+      + ([setup] + commands).map {
+        "\t" + $0.display.replacingOccurrences(of: "$", with: "$$") + "\n"
+      }.joined()
+    if !makeIncludes.isEmpty {
+      result += makeIncludes.map { "include " + $0 + "\n" }.joined()
+    }
+    return result
+  }
+  func prepare(clean: Bool = false) throws {
+    let fm = FileManager.default
+    try fm.createDirectory(at: cache, withIntermediateDirectories: true)
+    try fm.createDirectory(at: objectRoot, withIntermediateDirectories: true)
+    try fm.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
+    if clean {
+      for f in try fm.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)
+      where f.lastPathComponent == output.lastPathComponent
+        || f.lastPathComponent.range(of: #"^unit[0-9]+\.o$"#, options: .regularExpression) != nil
+      {
+        if try f.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true {
+          try fm.removeItem(at: f)
+        }
+      }
+    }
+  }
+  func debugger(_ stops: [URL: Set<Int>], batch: [String] = []) -> Command {
+    if windows { return gdb(stops, batch: batch) }
+    var args = ["--no-lldbinit"]
+    if !batch.isEmpty { args += ["--batch"] }
+    func quoted(_ text: String) -> String {
+      "\""
+        + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(
+          of: "\"", with: "\\\"") + "\""
+    }
+    for (path, lines) in stops {
+      for line in lines.sorted() {
+        args += ["-o", "breakpoint set --file \(quoted(path.path)) --line \(line)"]
+      }
+    }
+    if stops.values.allSatisfy({ $0.isEmpty }) { args += ["-o", "breakpoint set --name main"] }
+    args += ["-o", "run"]
+    for action in batch { args += ["-o", action] }
+    return Command("/usr/bin/lldb", args + ["--", output.path] + parameters)
+  }
+}

@@ -1,0 +1,289 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import AppKit
+
+/// Drain output before advancing the build queue; preserve UTF-8 split across reads.
+final class Job {
+  let process: Process, input = Pipe(), output = Pipe()
+  init(_ cmd: Command, root: URL) {
+    process = cmd.process(in: root)
+    process.standardInput = input
+    process.standardOutput = output
+    process.standardError = output
+  }
+  func start(_ read: @escaping (String) -> Void, done: @escaping (Int32) -> Void) throws {
+    try process.run()
+    DispatchQueue.global(qos: .userInitiated).async { [self] in
+      var pending = Data()
+      while true {
+        let bytes = output.fileHandleForReading.availableData
+        pending.append(bytes)
+        var end = pending.endIndex
+        if !bytes.isEmpty, let start = pending.lastIndex(where: { $0 & 0xc0 != 0x80 }) {
+          let count = pending[start].leadingZeroBitCount  // ASCII bytes require no buffering.
+          if count == 0 {
+            let width = (~pending[start]).leadingZeroBitCount
+            if width <= 4 && end - start < width { end = start }
+          }
+        }
+        let s = String(decoding: pending[..<end], as: UTF8.self)
+        pending.removeSubrange(..<end)
+        if !s.isEmpty { DispatchQueue.main.async { read(s) } }
+        if bytes.isEmpty { break }
+      }
+      process.waitUntilExit()
+      DispatchQueue.main.async { done(self.process.terminationStatus) }
+    }
+  }
+  func write(_ s: String) { try? input.fileHandleForWriting.write(contentsOf: Data(s.utf8)) }
+  func eof() { try? input.fileHandleForWriting.close() }
+  func stop() {
+    eof()
+    if process.isRunning {
+      process.terminate()
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in
+        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+      }
+    }
+  }
+}
+
+extension IDE {
+  func execute(_ cmd: Command, dir: URL, key: String, finished: @escaping (Int32) -> Void) throws {
+    guard runner == nil else { throw Problem("Stop the current task first (F6).") }
+    let job = Job(cmd, root: dir)
+    try job.start(
+      { [weak self] s in
+        guard let self else { return }
+        self.append(s, key)
+        if self.testing && key == "Debug" { self.testDebugger() }
+        if key == "Compile Log" { self.append(s, "Compiler") }
+        if key == "Debug", s.contains("stop reason") || s.contains("Breakpoint ") {
+          for name in self.watches
+          where name.range(of: #"^[a-zA-Z_]\w*$"#, options: .regularExpression) != nil {
+            self.runner?.write(
+              (self.lastBuild?.windows == true ? "print " : "frame variable ") + name + "\n")
+          }
+          for entry in s.components(separatedBy: "\n") where entry.contains(" at ") {
+            self.navigate(entry)
+            break
+          }
+        }
+      },
+      done: { [weak self] status in
+        guard let self else { return }
+        self.runner = nil
+        self.refresh(false)
+        finished(status)
+      })
+    runner = job
+    refresh(false)
+  }
+  func navigate(_ row: String) {
+    let regex = try! NSRegularExpression(pattern: #"^(.+?):(\d+)(?::(\d+))?(?::|\s|$)"#)
+    let s = (row.components(separatedBy: " at ").last ?? row).trim
+    guard let m = regex.firstMatch(in: s, range: s.full) else { return }
+    let path = s.ns.substring(with: m.range(at: 1))
+    let n = Int(s.ns.substring(with: m.range(at: 2))) ?? 1
+    let col =
+      m.range(at: 3).location == NSNotFound ? 1 : Int(s.ns.substring(with: m.range(at: 3))) ?? 1
+    let file =
+      tabs.first { $0.url?.lastPathComponent == path }?.url
+      ?? URL(fileURLWithPath: path, relativeTo: lastBuild?.root)
+    if FileManager.default.fileExists(atPath: file.path) {
+      attempt {
+        try open(file)
+        selected?.goto(n, column: col)
+      }
+    }
+  }
+  @objc func sendInput() {
+    guard let runner else { return }
+    let s = input.stringValue + "\n"
+    input.stringValue = ""
+    append(s, channel)
+    runner.write(s)
+  }
+  func debugCommand(_ command: String) throws {
+    guard debugMode, let runner else { throw Problem("Start debugging with F5.") }
+    let text =
+      lastBuild?.windows == true
+      ? command.replacingOccurrences(of: "frame variable ", with: "print ") : command
+    switchChannel("Debug")
+    append(text + "\n", "Debug")
+    runner.write(text + "\n")
+  }
+  func launch(_ b: Build, debug: Bool) throws {
+    guard b.kind == 1 || b.kind == 0 else { throw Problem("Library built: \(b.output.path)") }
+    guard FileManager.default.fileExists(atPath: b.output.path) else {
+      throw Problem("Compile first (F9).")
+    }
+    let key = debug ? "Debug" : "Console"
+    logs[key] = ""
+    switchChannel(key)
+    var stops = [URL: Set<Int>]()
+    for t in tabs { if let file = t.url { stops[file] = t.stops } }
+    if debug {
+      sidebar = "Debug"
+      refreshSide()
+    }
+    let program =
+      b.windows
+      ? Build.wine(Build.windowsPath(b.output.path), b.parameters)
+      : Command(b.output.path, b.parameters)
+    try execute(debug ? b.debugger(stops) : program, dir: b.root, key: key) { status in
+      self.debugMode = false
+      self.append("\nProcess exited with code \(status)\n", key)
+      if self.testing { self.smokeDone(status) }
+    }
+    debugMode = debug
+    window.makeFirstResponder(input)
+    if testing && testPhase == 4 {
+      input.stringValue = "41"
+      sendInput()
+    }
+  }
+  func build(_ action: String) throws {
+    if action == "Debug" && debugMode {
+      try debugCommand("continue")
+      return
+    }
+    guard runner == nil else { throw Problem("Stop the current task first (F6).") }
+    guard try saveAll() else { return }
+    if project == nil && selected?.url == nil, let t = selected, try !save(t) { return }
+    guard let file = selected?.url ?? project?.url else { throw Problem("Open a file or project.") }
+    let windows = compiler.indexOfSelectedItem >= 2
+
+    var b = try Build(
+      file: file, project: action == "SyntaxCheckFile" ? nil : project,
+      debug: action == "Debug" || compiler.indexOfSelectedItem % 2 == 0,
+      syntax: action.hasPrefix("SyntaxCheck"), flags: defaults.string(forKey: "flags") ?? "",
+      windows: windows, profile: action == "Profile")
+    if let args = runArguments { b.parameters = try args.arguments() }
+    lastBuild = b
+    if action == "DeleteProfile" {
+      if FileManager.default.fileExists(atPath: b.profileData.path) {
+        try FileManager.default.removeItem(at: b.profileData)
+      }
+      logs["Debug"] = ""
+      switchChannel("Debug")
+      return
+    }
+    if action == "Run" {
+      try launch(b, debug: false)
+      return
+    }
+    if action == "ProjectMakeFile" {
+      if let custom = b.customMakefile {
+        try open(custom)
+      } else if let dest = pick("Makefile.macos") {
+        try b.makefile.write(to: dest, atomically: true, encoding: .utf8)
+        try open(dest)
+      }
+      return
+    }
+    try b.prepare(clean: action == "Clean" || action == "Rebuild")
+    logs["Compiler"] = ""
+    logs["Compile Log"] = ""
+    switchChannel("Compiler")
+    if action == "Clean" {
+      append("Cleaned \(b.cache.path)\n", "Compiler")
+      return
+    }
+    for warning in b.warnings { append(warning + "\n", "Compiler") }
+    compile(b, action, 0)
+  }
+  func compile(_ b: Build, _ action: String, _ index: Int) {
+    attempt {
+      if index == b.commands.count {
+        append(
+          action.hasPrefix("SyntaxCheck") ? "Syntax OK\n" : "Build succeeded: \(b.output.path)\n",
+          "Compiler")
+        if action == "Profile" {
+          try profile(b)
+          return
+        }
+        if ["CompRun", "Debug"].contains(action) { try launch(b, debug: action == "Debug") }
+        return
+      }
+      let cmd = b.commands[index]
+      let label = b.windows ? cmd.args.dropFirst(8).joined(separator: " ") : cmd.display
+      let display =
+        defaults.bool(forKey: "shortPaths")
+        ? label.replacingOccurrences(of: b.root.path + "/", with: "") : label
+      append(display + "\n", "Compile Log")
+      let resource = cmd.args.contains(where: { $0.hasSuffix("windres.exe") })
+      if resource { append(label + "\n", "Resources") }
+      try execute(cmd, dir: b.root, key: "Compile Log") { status in
+        if resource { self.append("windres exit: \(status)\n", "Resources") }
+        if status == 0 {
+          self.compile(b, action, index + 1)
+        } else {
+          self.append("Build failed (\(status))\n", "Compiler")
+          self.switchChannel("Compiler")
+          if self.testing {
+            print(self.logs["Compiler"] ?? "")
+            exit(1)
+          }
+        }
+      }
+    }
+  }
+  func profile(_ b: Build) throws {
+    if FileManager.default.fileExists(atPath: b.profileData.path) {
+      try FileManager.default.removeItem(at: b.profileData)
+    }
+    logs["Console"] = ""
+    switchChannel("Console")
+    try execute(
+      Build.wine(Build.windowsPath(b.output.path), b.parameters), dir: b.cache, key: "Console"
+    ) { status in
+      self.attempt {
+        guard status == 0 else { throw Problem("Profiling target failed: \(status)") }
+        self.logs["Debug"] = ""
+        self.switchChannel("Debug")
+        try self.execute(b.gprof, dir: b.cache, key: "Debug") {
+          self.append("\nGPROF: \($0)\n", "Debug")
+        }
+      }
+    }
+    window.makeFirstResponder(input)
+  }
+  func external(_ key: String) throws {
+    guard try saveAll() else { return }
+    let root =
+      project?.root ?? selected?.url?.deletingLastPathComponent()
+      ?? FileManager.default.homeDirectoryForCurrentUser
+    var cmd: Command
+    if key == "Make" {
+      let p = NSOpenPanel()
+      p.directoryURL = root
+      guard p.runModal() == .OK, let path = p.url else { return }
+      cmd = Command(
+        "/usr/bin/make", ["-C", path.deletingLastPathComponent().path, "-f", path.path])
+    } else if key == "FormatCurrentFile" {
+      guard let t = selected else { return }
+      guard
+        let path = ["/opt/homebrew/bin/astyle", "/usr/local/bin/astyle"].first(
+          where: FileManager.default.isExecutableFile(atPath:))
+      else { throw Problem("Install Artistic Style: brew install astyle") }
+      let temp = FileManager.default.temporaryDirectory.appendingPathComponent(
+        UUID().uuidString + ".cpp")
+      defer { try? FileManager.default.removeItem(at: temp) }
+      try t.text.string.write(to: temp, atomically: true, encoding: .utf8)
+      let args = try (defaults.string(forKey: "style") ?? "--style=java").arguments()
+      let p = Command(path, args + ["--suffix=none", temp.path]).process(in: root)
+      try p.run()
+      p.waitUntilExit()
+      guard p.terminationStatus == 0 else { throw Problem("AStyle failed. Check format options.") }
+      t.text.insertText(
+        try String(contentsOf: temp, encoding: .utf8), replacementRange: t.text.string.full)
+      return
+    } else {
+      cmd = Command("/bin/zsh", ["-i"])
+    }
+    logs["Console"] = ""
+    switchChannel("Console")
+    try execute(cmd, dir: root, key: "Console") { self.append("\nExit: \($0)\n", "Console") }
+    window.makeFirstResponder(input)
+  }
+}

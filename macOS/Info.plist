@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>DevCpp</string>
+<key>CFBundleName</key><string>Dev-C++</string>
+<key>CFBundleDisplayName</key><string>Dev-C++</string>
+<key>CFBundleIdentifier</key><string>org.devcpp.macport.ide</string>
+<key>CFBundleVersion</key><string>6301</string>
+<key>CFBundleShortVersionString</key><string>6.3.1</string>
+<key>CFBundleIconFile</key><string>DevCpp.icns</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSHumanReadableCopyright</key><string>Dev-C++ © 2004 Bloodshed Software and contributors · Unofficial macOS port · GPL v2 or later</string>
+<key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeExtensions</key><array><string>dev</string><string>c</string><string>cpp</string><string>h</string><string>hpp</string><string>cc</string><string>cxx</string></array>
+<key>CFBundleTypeName</key><string>Dev-C++ Project or Source</string>
+<key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Alternate</string>
+</dict></array></dict></plist>
