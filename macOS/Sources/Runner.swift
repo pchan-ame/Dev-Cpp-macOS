@@ -1,21 +1,67 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import AppKit
+import Darwin
 
 /// Drain output before advancing the build queue; preserve UTF-8 split across reads.
 final class Job {
   let process: Process, input = Pipe(), output = Pipe()
-  init(_ cmd: Command, root: URL) {
+  private let ptyMaster: FileHandle?
+  private var ptySlaves = [FileHandle]()
+  init(_ cmd: Command, root: URL, pty: Bool = false) {
     process = cmd.process(in: root)
-    process.standardInput = input
-    process.standardOutput = output
-    process.standardError = output
+    var master: Int32 = -1
+    var slave: Int32 = -1
+    if pty, openpty(&master, &slave, nil, nil, nil) == 0 {
+      // Keep canonical input (so Return and Ctrl+D behave like a terminal),
+      // but disable the slave's echo because the IDE displays submitted text.
+      var term = termios()
+      if tcgetattr(slave, &term) == 0 {
+        term.c_lflag &= ~tcflag_t(ECHO)
+        _ = tcsetattr(slave, TCSANOW, &term)
+      }
+      let inFD = dup(slave)
+      let outFD = dup(slave)
+      let errFD = dup(slave)
+      close(slave)
+      if inFD >= 0, outFD >= 0, errFD >= 0 {
+        let inputHandle = FileHandle(fileDescriptor: inFD, closeOnDealloc: true)
+        let outputHandle = FileHandle(fileDescriptor: outFD, closeOnDealloc: true)
+        let errorHandle = FileHandle(fileDescriptor: errFD, closeOnDealloc: true)
+        process.standardInput = inputHandle
+        process.standardOutput = outputHandle
+        process.standardError = errorHandle
+        ptySlaves = [inputHandle, outputHandle, errorHandle]
+        ptyMaster = FileHandle(fileDescriptor: master, closeOnDealloc: true)
+      } else {
+        if inFD >= 0 { close(inFD) }
+        if outFD >= 0 { close(outFD) }
+        if errFD >= 0 { close(errFD) }
+        close(master)
+        ptyMaster = nil
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = output
+      }
+    } else {
+      ptyMaster = nil
+      process.standardInput = input
+      process.standardOutput = output
+      process.standardError = output
+      if slave >= 0 { close(slave) }
+      if master >= 0 { close(master) }
+    }
   }
   func start(_ read: @escaping (String) -> Void, done: @escaping (Int32) -> Void) throws {
     try process.run()
+    // Process has duplicated the descriptors into the child. Keeping these
+    // parent-side handles open would prevent the master from seeing EOF.
+    for handle in ptySlaves { handle.closeFile() }
+    ptySlaves.removeAll()
     DispatchQueue.global(qos: .userInitiated).async { [self] in
+      defer { ptyMaster?.closeFile() }
       var pending = Data()
       while true {
-        let bytes = output.fileHandleForReading.availableData
+        let bytes = ptyMaster?.readData(ofLength: 4096) ?? output.fileHandleForReading.availableData
         pending.append(bytes)
         var end = pending.endIndex
         if !bytes.isEmpty, let start = pending.lastIndex(where: { $0 & 0xc0 != 0x80 }) {
@@ -34,14 +80,28 @@ final class Job {
       DispatchQueue.main.async { done(self.process.terminationStatus) }
     }
   }
-  func write(_ s: String) { try? input.fileHandleForWriting.write(contentsOf: Data(s.utf8)) }
-  func eof() { try? input.fileHandleForWriting.close() }
+  func write(_ s: String) {
+    if let ptyMaster {
+      try? ptyMaster.write(contentsOf: Data(s.utf8))
+    } else {
+      try? input.fileHandleForWriting.write(contentsOf: Data(s.utf8))
+    }
+  }
+  func eof() {
+    if let ptyMaster {
+      // In canonical mode this is the terminal's EOF key (Ctrl+D).
+      try? ptyMaster.write(contentsOf: Data([4]))
+    } else {
+      try? input.fileHandleForWriting.close()
+    }
+  }
   func stop() {
     eof()
     if process.isRunning {
       process.terminate()
       DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in
         if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        ptyMaster?.closeFile()
       }
     }
   }
@@ -50,7 +110,9 @@ final class Job {
 extension IDE {
   func execute(_ cmd: Command, dir: URL, key: String, finished: @escaping (Int32) -> Void) throws {
     guard runner == nil else { throw Problem("Stop the current task first (F6).") }
-    let job = Job(cmd, root: dir)
+    // LLDB/GDB use a machine-readable line protocol on stdin/stdout.  Keep
+    // their channels as pipes; program and shell consoles get a real PTY.
+    let job = Job(cmd, root: dir, pty: key == "Console")
     try job.start(
       { [weak self] s in
         guard let self else { return }
@@ -176,6 +238,9 @@ extension IDE {
       if let custom = b.customMakefile {
         try open(custom)
       } else if let dest = pick("Makefile.macos") {
+        // Per-unit override commands are emitted as small recipe files under
+        // the safe build cache; create them before exposing the generated file.
+        try b.prepare()
         try b.makefile.write(to: dest, atomically: true, encoding: .utf8)
         try open(dest)
       }

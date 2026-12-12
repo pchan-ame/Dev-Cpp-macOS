@@ -105,17 +105,21 @@ extension IDE {
       print("PASS: GUI LLDB launch, stop, continue, exit")
       testPhase = 4
       attempt {
+        guard (logs["Console"] ?? "").contains("Hello world!") else {
+          throw Problem("Console stdout capture")
+        }
         guard let root = project?.root, closeAll() else { throw Problem("Project close") }
         let src = root.appendingPathComponent("devcpp-smoke-input.c")
         try
-          "#include <stdio.h>\nint main(void){ int n; if(scanf(\"%d\",&n)!=1)return 1; printf(\"Hello world! %d\\n\",n+1); return 0; }"
+          "#include <stdio.h>\n#include <unistd.h>\nint main(void){ if(!isatty(0)||!isatty(1))return 2; printf(\"Enter value: \" ); int n; if(scanf(\"%d\",&n)!=1)return 1; printf(\"Hello world! %d\\n\",n+1); return 0; }"
           .write(to: src, atomically: true, encoding: .utf8)
         try open(src)
         performAction("CompRun")
       }
       return
     }
-    guard testPhase == 4 && logs["Console"]?.contains("Hello world! 42") == true else {
+    guard testPhase == 4, let console = logs["Console"],
+      console.contains("Enter value: "), console.contains("Hello world! 42") else {
       print("FAIL: stdin", logs)
       exit(1)
     }

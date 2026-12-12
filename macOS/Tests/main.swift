@@ -161,6 +161,19 @@ func test() throws {
     try run(Command(layoutBuild.output.path, []), at: dir).trim == "answer=42",
     "Custom Makefile build")
   print("PASS: project output directories, override name and custom Makefile")
+  var unitCustom = layout
+  unitCustom.set("UseCustomMakefile", "0")
+  unitCustom.set("CustomMakefile", "")
+  unitCustom.set("OverrideBuildCmd", "1", "Unit1")
+  let unitObject = dir.appendingPathComponent("obj/unit0.o").path
+  unitCustom.set(
+    "BuildCmd", "/usr/bin/clang -c \"\(lib.path)\" -o \"\(unitObject)\"", "Unit1")
+  try unitCustom.save()
+  let unitBuild = try Build(file: main, project: unitCustom)
+  try unitBuild.prepare(clean: true)
+  for command in unitBuild.commands { _ = try run(command, at: dir) }
+  try check(try run(Command(unitBuild.output.path, []), at: dir).trim == "answer=42", "Custom unit build")
+  print("PASS: per-unit custom build command")
   let dsp = #"""
     # TARGTYPE "Win32 (x86) Console Application" 0x0103
     # ADD CPP /D "VALUE=41" /I "lib dir"

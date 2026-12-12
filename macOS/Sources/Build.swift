@@ -31,6 +31,7 @@ struct Build {
   var commands: [Command] = []
   var parameters: [String] = []
   var warnings = [String]()
+  private var unitMakefiles = [URL: String]()
   init(
     file: URL, project: DevProject? = nil, debug: Bool = true, syntax: Bool = false,
     flags: String = "", windows: Bool = false, profile: Bool = false
@@ -136,19 +137,47 @@ struct Build {
       }
       guard ["c", "cc", "cpp", "cxx", "c++", "m", "mm"].contains(u.file.pathExtension.lowercased())
       else { throw Problem("Unsupported source: \(u.file.lastPathComponent)") }
-      if u.overrideBuild, !u.buildCommand.trim.isEmpty {
-        guard !windows else { throw Problem("Custom unit build commands require a Makefile on Windows.") }
-        commands.append(Command("/bin/zsh", ["-lc", u.buildCommand]))
-        if u.link {
-          objects.append(objectRoot.appendingPathComponent("unit\(i).o").path)
-        }
-        continue
-      }
       let obj = objectRoot.appendingPathComponent("unit\(i).o").path
       let language = ["m", "mm"].contains(u.file.pathExtension) ? [] : ["-x", u.cpp ? "c++" : "c"]
       var args = shared + language
       if u.cpp { args.append("-std=c++17") }
       args += try (project?.get(u.cpp ? "CppCompiler" : "Compiler") ?? "").arguments()
+      if u.overrideBuild, !u.buildCommand.trim.isEmpty {
+        guard !windows else {
+          throw Problem("Custom unit build commands require a Makefile for TDM-GCC builds.")
+        }
+        let recipeURL = buildCache.appendingPathComponent("unit\(i).mk")
+        func makePath(_ value: String) -> String {
+          value.replacingOccurrences(of: "$", with: "$$")
+            .replacingOccurrences(of: "#", with: "\\#")
+            .replacingOccurrences(of: " ", with: "\\ ")
+        }
+        func makeArgs(_ values: [String]) -> String {
+          values.map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+            .joined(separator: " ")
+        }
+        let allObjects = (objects + (u.link ? [obj] : [])).map(makePath).joined(separator: " ")
+        let cFlags = shared + ["-x", "c"] + (try (project?.get("Compiler") ?? "").arguments())
+        let recipe = """
+        .PHONY: all
+        CPP := '/usr/bin/clang++'
+        CC := '/usr/bin/clang'
+        BIN := \(makePath(output.path))
+        OBJ := \(makePath(obj))
+        INPUT := \(makePath(u.file.path))
+        SOURCE := \(makePath(u.file.path))
+        LINKOBJ := \(allObjects)
+        LIBS := \(makeArgs(ld))
+        CXXFLAGS := \(makeArgs(args))
+        CFLAGS := \(makeArgs(cFlags))
+        all:
+        \(u.buildCommand.split(separator: "\n", omittingEmptySubsequences: false).map { "\t" + $0 }.joined(separator: "\n"))
+        """
+        unitMakefiles[recipeURL] = recipe
+        commands.append(Command("/usr/bin/make", ["-f", recipeURL.path]))
+        if u.link { objects.append(obj) }
+        continue
+      }
       args += syntax ? ["-fsyntax-only", u.file.path] : ["-c", u.file.path, "-o", obj]
       commands.append(Command(u.cpp ? "/usr/bin/clang++" : "/usr/bin/clang", args))
       if u.link { objects.append(obj) }
@@ -183,6 +212,9 @@ struct Build {
     try fm.createDirectory(at: cache, withIntermediateDirectories: true)
     try fm.createDirectory(at: objectRoot, withIntermediateDirectories: true)
     try fm.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
+    for (file, content) in unitMakefiles {
+      try content.write(to: file, atomically: true, encoding: .utf8)
+    }
     if clean {
       for f in try fm.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)
       where f.lastPathComponent == output.lastPathComponent

@@ -29,7 +29,7 @@
 
 - macOS 窗口装饰、字体、工具提示、系统菜单和打印对话框由 AppKit 提供。主菜单结构、图标、面板布局取自上游。欢迎页可切换四种深色背景、字体大小及语言；视图菜单可把当前文件移到另一栏；可在工具菜单自定义 F1–F12 和 Ctrl 字母组合、管理外部工具（参数支持 <FILE> <DIR> <PROJECT>）。VCL 主题、拖拽停靠、首选项及向导尚未全部等价。类浏览器可切换当前文件、工程和全部已打开文件，以文本模式列出函数与类，可查看头文件依赖，支持当前文件的简单继承成员，不提供完整继承图。语义补全、类型提示和声明/定义跳转通过系统 clangd 使用当前缓冲区与工程选项；无语义结果时补全回退到词表。工程虚拟文件夹支持新增、改名、删除，右键单元可以移动、重命名、移出工程。
 - `bash macOS/classic --setup /path/to/Embarcadero_Dev-Cpp_6.3_TDM-GCC_9.2_Setup.exe` 使用指定 SHA-256 的用户安装包，需要 `brew install sevenzip`、可运行 x86_64 程序的系统及网络。它将 Wine 和 TDM 工具安装在 ~/Library/Application Support/DevCpp63。重启应用后可另选 TDM-GCC 9.2 构建 Windows PE，由 Wine 运行。该组件不是 DMG 内置运行时。直接运行 `macOS/classic` 尝试启动 Windows 原版仅作排查：当前测试机 Wine 11 下 devcpp.exe 初始化异常退出 41，不能作为已通过的兼容方案。
-- TDM-GCC 模式支持文本编辑 .rc、调用 windres、构建 DLL 和 Win32 示例，调试调用随附的 gdb64，控制台程序的性能分析使用 -pg 和 GPROF，报告在 Debug 面板。含非 ASCII 文件名的 Windows 断点可能需要用 GDB 的短路径或函数名指定。可导入 Visual C++ .dsp/.vcxproj 的文件清单、宏、包含目录与部分配置；Code::Blocks 导入已支持目标、单元、虚拟目录和常用编译/链接选项，但 MSBuild 的全部条件、目标和自定义命令、可视化资源编辑及 Delphi 插件尚未完整迁移。可用 Windows 虚拟机运行原版处理这些项目；macOS 原生性能分析可用 Instruments，版本控制可用外部客户端。macOS 程序的调试使用 LLDB，未实现 GDB 的全部视图和跟踪语义。控制台为管道式文本交互，不是完整 TTY。
+- TDM-GCC 模式支持文本编辑 .rc、调用 windres、构建 DLL 和 Win32 示例，调试调用随附的 gdb64，控制台程序的性能分析使用 -pg 和 GPROF，报告在 Debug 面板。含非 ASCII 文件名的 Windows 断点可能需要用 GDB 的短路径或函数名指定。可导入 Visual C++ .dsp/.vcxproj 的文件清单、宏、包含目录与部分配置；Code::Blocks 导入已支持目标、单元、虚拟目录和常用编译/链接选项，但 MSBuild 的全部条件、目标和自定义命令、可视化资源编辑及 Delphi 插件尚未完整迁移。可用 Windows 虚拟机运行原版处理这些项目；macOS 原生性能分析可用 Instruments，版本控制可用外部客户端。macOS 程序的调试使用 LLDB，未实现 GDB 的全部视图和跟踪语义。macOS 运行控制台现使用 PTY，可检测交互程序所需的 TTY 属性并支持标准输入；窗口内仍是纯文本视图，不绘制 ANSI/VT 游标控制和全屏终端界面，也未实现终端尺寸变化同步。调试器保持独立管道，以免破坏 LLDB 命令协议。
 - 保留上游 LICENSE、COPYING.txt 及原始版权头；源归档内含完整第三方文件，包括 AStyle/doc/LICENSE.md、Source/VCL 下各组件和 Source/Tools 下 LibTar 的许可证。macOS 子目录为新增的 GPL-2.0-or-later 代码，非上游官方发行版。
 
 
@@ -51,5 +51,6 @@
 - 构建器支持 `ExeOutput`、`ObjectOutput`、`OverrideOutputName`、单元优先级、单元自定义命令和自定义 Makefile 路径；输出目录会先创建，清理只作用于构建目录中的已知产物。
 - `Code::Blocks project (.cbp)` 导入，支持目标选择、源单元、编译/链接开关、虚拟文件夹、权重、常用编译器/链接器选项和输出名称。
 - 测试夹具已覆盖 Code::Blocks 导入、工程输出目录、覆盖输出名和自定义 Makefile；`make -C macOS test`、`make -C macOS smoke` 和 `make -C macOS verify` 均已通过。
+- GUI 冒烟会额外确认子程序的 stdin/stdout 都是 TTY，并验证在输入前输出的提示、标准输入和结果文本，调试器则单独验证 LLDB 管道交互。
 
 当前 DMG 已从该检查点重建并通过干净挂载验收。最新 SHA-256 为 `026b48b6d28fa6ae4a941f1f34fe9f313b6ff108615b5ddfc80b5a75b026fe12`。
