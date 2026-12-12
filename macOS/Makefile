@@ -27,7 +27,7 @@ $(APP)/Contents/_CodeSignature/CodeResources: build/DevCpp build/DevCpp.icns Inf
 	codesign --force --sign - $(APP)
 	codesign --verify --strict $(APP)
 
-build/test: Tests/main.swift Sources/Files.swift Sources/Build.swift Sources/Windows.swift Sources/Templates.swift Sources/ProjectTree.swift Sources/MSVC.swift Sources/CodeBlocks.swift
+build/test: Tests/main.swift Sources/Files.swift Sources/Build.swift Sources/Windows.swift Sources/Templates.swift Sources/ProjectTree.swift Sources/MSVC.swift Sources/CodeBlocks.swift Sources/EditorPreferences.swift Sources/Terminal.swift Sources/ClassFiles.swift Sources/CxxMemberEditor.swift Sources/MemberVariables.swift Sources/WindowsResources.swift
 	mkdir -p build
 	swiftc $^ -o $@
 
@@ -43,7 +43,7 @@ dmg: all
 verify: dmg
 	bash Tests/verify.sh
 
-build/insight: Tests/Insight.swift Sources/Files.swift Sources/Build.swift Sources/Windows.swift Sources/LanguageServer.swift
+build/insight: Tests/Insight.swift Sources/Files.swift Sources/Build.swift Sources/Windows.swift Sources/WindowsResources.swift Sources/LanguageServer.swift
 	mkdir -p build
 	swiftc $^ -o $@
 
@@ -53,7 +53,7 @@ insight: build/insight
 
 test: insight
 
-build/packages: Tests/PackageTest.swift Sources/Packages.swift Sources/Files.swift Sources/Build.swift Sources/Windows.swift
+build/packages: Tests/PackageTest.swift Sources/Packages.swift Sources/Files.swift Sources/Build.swift Sources/Windows.swift Sources/WindowsResources.swift
 	mkdir -p build
 	swiftc $^ -o $@
 
@@ -62,3 +62,13 @@ packages: build/packages
 	build/packages
 
 test: packages
+
+.PHONY: terminal
+build/terminal: Tests/TerminalTests.swift Sources/Terminal.swift
+	mkdir -p build
+	swiftc $^ -o $@
+
+terminal: build/terminal
+	build/terminal
+
+test: terminal

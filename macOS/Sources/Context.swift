@@ -110,8 +110,12 @@ extension IDE {
         try output.string.write(to: file, atomically: true, encoding: .utf8)
       }
     case "MsgClear":
-      logs[channel] = ""
-      output.string = ""
+      if channel == "Console" {
+        resetConsole()
+      } else {
+        logs[channel] = ""
+        output.string = ""
+      }
     default: break
     }
   }

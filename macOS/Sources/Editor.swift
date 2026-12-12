@@ -1,6 +1,28 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import AppKit
 
+extension EditorPreferences {
+  static func font(in defaults: UserDefaults = .standard) -> NSFont {
+    let size = min(max(integer("font", default: 14, in: defaults), 9), 48)
+    let name = defaults.string(forKey: "fontFamily") ?? "Menlo"
+    return NSFont(name: name, size: CGFloat(size))
+      ?? .monospacedSystemFont(ofSize: CGFloat(size), weight: .regular)
+  }
+
+  static func paragraphStyle(for font: NSFont, in defaults: UserDefaults = .standard)
+    -> NSParagraphStyle
+  {
+    let style = NSMutableParagraphStyle()
+    let spaceWidth = (" " as NSString).size(withAttributes: [.font: font]).width
+    style.defaultTabInterval =
+      max(spaceWidth, 1)
+      * CGFloat(
+        min(max(integer("tabWidth", default: 4, in: defaults), 1), 16))
+    style.tabStops = []
+    return style
+  }
+}
+
 func rgb(_ n: Int) -> NSColor {
   NSColor(
     srgbRed: CGFloat(n >> 16) / 255, green: CGFloat(n >> 8 & 255) / 255,
@@ -29,9 +51,30 @@ class CodeView: NSTextView {
     let s = string.ns
     let start = s.lineRange(for: NSRange(location: r.location, length: 0)).location
     let prefix = s.substring(with: NSRange(location: start, length: r.location - start))
-    let indent = String(prefix.prefix { $0 == " " || $0 == "\t" })
-    let extra = prefix.trim.hasSuffix("{") || prefix.trim.hasSuffix(":")
-    insertText("\n" + indent + (extra ? "\t" : ""), replacementRange: r)
+    let defaults = UserDefaults.standard
+    let indent = EditorPreferences.indentation(
+      before: prefix,
+      autoIndent: EditorPreferences.bool("autoIndent", default: true, in: defaults),
+      addIndent: EditorPreferences.bool("addIndent", default: true, in: defaults),
+      useTabs: EditorPreferences.bool("useTabs", default: true, in: defaults),
+      tabWidth: EditorPreferences.integer("tabWidth", default: 4, in: defaults))
+    insertText("\n" + indent, replacementRange: r)
+  }
+  override func insertTab(_ sender: Any?) {
+    let defaults = UserDefaults.standard
+    if EditorPreferences.bool("useTabs", default: true, in: defaults) {
+      insertText("\t", replacementRange: selectedRange())
+      return
+    }
+    let width = min(max(EditorPreferences.integer("tabWidth", default: 4, in: defaults), 1), 16)
+    let range = selectedRange()
+    let start = string.ns.lineRange(for: NSRange(location: range.location, length: 0)).location
+    let prefix = string.ns.substring(with: NSRange(location: start, length: range.location - start))
+    let column = prefix.reduce(into: 0) { count, character in
+      count = character == "\t" ? count + width - count % width : count + 1
+    }
+    let spaces = width - column % width
+    insertText(String(repeating: " ", count: spaces), replacementRange: range)
   }
   override func completions(
     forPartialWordRange r: NSRange, indexOfSelectedItem index: UnsafeMutablePointer<Int>?
@@ -72,9 +115,11 @@ class Gutter: NSView {
         rgb(0xf24748).setFill()
         NSBezierPath(ovalIn: NSRect(x: 3, y: y + 3, width: 11, height: 11)).fill()
       }
-      str.draw(
-        at: NSPoint(x: self.bounds.width - 6 - str.size(withAttributes: attrs).width, y: y + 1),
-        withAttributes: attrs)
+      if EditorPreferences.bool("lineNumbers", default: true) {
+        str.draw(
+          at: NSPoint(x: self.bounds.width - 6 - str.size(withAttributes: attrs).width, y: y + 1),
+          withAttributes: attrs)
+      }
 
     }
   }
@@ -135,9 +180,9 @@ class Tab: NSObject, NSTextViewDelegate {
     text.insertionPointColor = .white
     text.textColor = ink
     text.textContainerInset = NSSize(width: 4, height: 6)
-    text.font = .monospacedSystemFont(
-      ofSize: CGFloat(UserDefaults.standard.integer(forKey: "font").nonzero ?? 14), weight: .regular
-    )
+    text.font = EditorPreferences.font(in: UserDefaults.standard)
+    text.defaultParagraphStyle = EditorPreferences.paragraphStyle(
+      for: text.font!, in: UserDefaults.standard)
     text.isHorizontallyResizable = true
     text.isVerticallyResizable = true
     text.maxSize = NSSize(width: 1_000_000, height: 10_000_000)
@@ -187,4 +232,3 @@ class Tab: NSObject, NSTextViewDelegate {
     }
   }
 }
-extension Int { fileprivate var nonzero: Int? { self == 0 ? nil : self } }

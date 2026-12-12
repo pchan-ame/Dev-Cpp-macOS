@@ -13,11 +13,12 @@ extension IDE {
     a.window.initialFirstResponder = f
     return a.runModal() == .alertFirstButtonReturn ? f.stringValue : nil
   }
-  func choose(_ label: String, _ options: [String]) -> Int? {
+  func choose(_ label: String, _ options: [String], selected: Int = 0) -> Int? {
     let a = NSAlert()
     a.messageText = label
     let f = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 330, height: 27))
     f.addItems(withTitles: options)
+    if options.indices.contains(selected) { f.selectItem(at: selected) }
     a.accessoryView = f
     a.addButton(withTitle: "OK")
     a.addButton(withTitle: "Cancel")
@@ -99,7 +100,27 @@ extension IDE {
     if tabs.contains(where: { $0 !== t && $0.url == file }) {
       throw Problem("Already open in another tab")
     }
-    t.doc.value = t.text.string
+    var content = t.text.string
+    if EditorPreferences.bool("trimTrailingSpaces", default: false, in: defaults) {
+      content = EditorPreferences.trimTrailingWhitespace(content)
+      if content != t.text.string {
+        let selection = t.text.selectedRange()
+        t.text.string = content
+        t.text.setSelectedRange(
+          NSRange(location: min(selection.location, content.ns.length), length: 0))
+        t.refresh()
+      }
+    }
+    t.doc.value = content
+    if EditorPreferences.bool("backupFiles", default: false, in: defaults),
+      FileManager.default.fileExists(atPath: file.path)
+    {
+      let backup = file.appendingPathExtension("bak")
+      if FileManager.default.fileExists(atPath: backup.path) {
+        try FileManager.default.removeItem(at: backup)
+      }
+      try FileManager.default.copyItem(at: file, to: backup)
+    }
     try t.doc.data().write(to: file, options: .atomic)
     t.url = file
     t.dirty = false
@@ -152,7 +173,10 @@ extension IDE {
     }
     let lang =
       ["StdThread", "Jackpot", "Direct3D"].contains(template?.id ?? "")
-      ? 0 : choose("Language", ["C++", "C"])
+      ? 0
+      : choose(
+        "Language", ["C++", "C"],
+        selected: EditorPreferences.defaultLanguageIndex(in: defaults))
     guard let lang, let dest = pick("Project1.dev") else { return }
     let file = dest.pathExtension.lowercased() == "dev" ? dest : dest.appendingPathExtension("dev")
     if let template {

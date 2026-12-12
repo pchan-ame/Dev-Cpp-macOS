@@ -24,6 +24,111 @@ extension IDE {
       guard let tab = selected, tab.url != nil else { throw Problem("No editor") }
       try projectOptionsSmoke()
       try splitterSmoke()
+      try classWizardSmoke(restore: tab)
+      let savedGutterSetting = defaults.object(forKey: "showGutter")
+      let savedFontSetting = defaults.object(forKey: "font")
+      let savedTrimSetting = defaults.object(forKey: "trimTrailingSpaces")
+      let savedBackupSetting = defaults.object(forKey: "backupFiles")
+      defaults.set(false, forKey: "showGutter")
+      applyEditorPreferences()
+      guard tab.gutter.isHidden && tab.gutter.frame.width == 0 else {
+        throw Problem("Editor gutter preference was not applied")
+      }
+      defaults.set(18, forKey: "font")
+      applyEditorPreferences()
+      guard tab.text.font?.pointSize == 18 else { throw Problem("Editor font preference") }
+      if let savedGutterSetting {
+        defaults.set(savedGutterSetting, forKey: "showGutter")
+      } else {
+        defaults.removeObject(forKey: "showGutter")
+      }
+      if let savedFontSetting {
+        defaults.set(savedFontSetting, forKey: "font")
+      } else {
+        defaults.removeObject(forKey: "font")
+      }
+      applyEditorPreferences()
+      guard !tab.gutter.isHidden && tab.gutter.frame.width == 54 else {
+        throw Problem("Editor gutter preference reset")
+      }
+      let saveFolder = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "DevCpp-editor-options-\(UUID().uuidString)", isDirectory: true)
+      try FileManager.default.createDirectory(at: saveFolder, withIntermediateDirectories: true)
+      defer { try? FileManager.default.removeItem(at: saveFolder) }
+      let saveFile = saveFolder.appendingPathComponent("preferences.cpp")
+      try "original\n".write(to: saveFile, atomically: true, encoding: .utf8)
+      let saveTab = Tab(SourceText(""), saveFile)
+      saveTab.text.string = "saved with spaces   \n"
+      saveTab.dirty = true
+      defaults.set(true, forKey: "trimTrailingSpaces")
+      defaults.set(true, forKey: "backupFiles")
+      guard try save(saveTab),
+        try String(contentsOf: saveFile, encoding: .utf8) == "saved with spaces\n",
+        try String(contentsOf: saveFile.appendingPathExtension("bak"), encoding: .utf8)
+          == "original\n"
+      else { throw Problem("Editor save preferences") }
+      let savedAutoSaveFilter = defaults.object(forKey: "autoSaveFilter")
+      let savedAutoSaveMode = defaults.object(forKey: "autoSaveMode")
+      let savedAutoSaveEnabled = defaults.object(forKey: "autoSaveEnabled")
+      let savedAutoSaveInterval = defaults.object(forKey: "autoSaveInterval")
+      let previousSelection = selected
+      selected = saveTab
+      saveTab.text.string = "snapshot   \n"
+      defaults.set(0, forKey: "autoSaveFilter")
+      defaults.set(1, forKey: "autoSaveMode")
+      let epoch = Date(timeIntervalSince1970: 0)
+      try autoSave(at: epoch)
+      guard
+        try String(
+          contentsOf: saveFolder.appendingPathComponent("preferences.0.cpp"), encoding: .utf8)
+          == "snapshot   \n"
+      else { throw Problem("Unix timestamp autosave output") }
+      defaults.set(2, forKey: "autoSaveMode")
+      try autoSave(at: epoch)
+      let formattedCopy = EditorPreferences.autoSaveURL(for: saveFile, mode: 2, at: epoch)!
+      guard
+        try String(contentsOf: formattedCopy, encoding: .utf8) == "snapshot   \n"
+      else { throw Problem("Formatted timestamp autosave output") }
+      selected = previousSelection
+      if let savedAutoSaveFilter {
+        defaults.set(savedAutoSaveFilter, forKey: "autoSaveFilter")
+      } else {
+        defaults.removeObject(forKey: "autoSaveFilter")
+      }
+      if let savedAutoSaveMode {
+        defaults.set(savedAutoSaveMode, forKey: "autoSaveMode")
+      } else {
+        defaults.removeObject(forKey: "autoSaveMode")
+      }
+      defaults.set(1, forKey: "autoSaveInterval")
+      defaults.set(true, forKey: "autoSaveEnabled")
+      configureAutoSave()
+      guard autoSaveTimer?.isValid == true else { throw Problem("Autosave timer enable") }
+      defaults.set(false, forKey: "autoSaveEnabled")
+      configureAutoSave()
+      guard autoSaveTimer == nil else { throw Problem("Autosave timer disable") }
+      if let savedAutoSaveEnabled {
+        defaults.set(savedAutoSaveEnabled, forKey: "autoSaveEnabled")
+      } else {
+        defaults.removeObject(forKey: "autoSaveEnabled")
+      }
+      if let savedAutoSaveInterval {
+        defaults.set(savedAutoSaveInterval, forKey: "autoSaveInterval")
+      } else {
+        defaults.removeObject(forKey: "autoSaveInterval")
+      }
+      configureAutoSave()
+      if let savedTrimSetting {
+        defaults.set(savedTrimSetting, forKey: "trimTrailingSpaces")
+      } else {
+        defaults.removeObject(forKey: "trimTrailingSpaces")
+      }
+      if let savedBackupSetting {
+        defaults.set(savedBackupSetting, forKey: "backupFiles")
+      } else {
+        defaults.removeObject(forKey: "backupFiles")
+      }
+      print("PASS: editor options, trimming, backups and autosave")
       guard NSApp.mainMenu?.items[1].title == local("File"), !local("Compile").isEmpty else {
         throw Problem("Menu resources")
       }
@@ -81,6 +186,70 @@ extension IDE {
       compile.performClick(nil)
     }
   }
+
+  func classWizardSmoke(restore original: Tab) throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "DevCpp-class-wizard-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let originalProject = project
+    let base = folder.appendingPathComponent("SmokeBase.h")
+    try "class SmokeBase { public: virtual ~SmokeBase() = default; };\n".write(
+      to: base, atomically: true, encoding: .utf8)
+    let header = folder.appendingPathComponent("SmokeWidget.h")
+    let source = folder.appendingPathComponent("SmokeWidget.cpp")
+    try createClass(
+      ClassBlueprint(
+        name: "SmokeWidget", arguments: "int value", baseName: "SmokeBase",
+        baseHeader: "SmokeBase.h", access: "public", constructor: true, destructor: true),
+      headerURL: header, sourceURL: source, addToProject: false)
+    guard FileManager.default.fileExists(atPath: header.path),
+      FileManager.default.fileExists(atPath: source.path),
+      tabs.contains(where: { $0.url == header }), tabs.contains(where: { $0.url == source }),
+      selected?.url == source
+    else { throw Problem("Class wizard did not create/open its files") }
+    for tab in tabs.reversed() where tab.url == header || tab.url == source {
+      guard close(tab) else { throw Problem("Class wizard files were unexpectedly modified") }
+    }
+
+    var temporaryProject = DevProject(
+      new: folder.appendingPathComponent("WizardProject.dev"), type: 1, cpp: true)
+    try temporaryProject.save()
+    project = temporaryProject
+    let projectHeader = folder.appendingPathComponent("ProjectWidget.h")
+    let projectSource = folder.appendingPathComponent("ProjectWidget.cpp")
+    try createClass(
+      ClassBlueprint(
+        name: "ProjectWidget", arguments: "", baseName: "SmokeBase", baseHeader: "SmokeBase.h",
+        access: "public", constructor: true, destructor: false),
+      headerURL: projectHeader, sourceURL: projectSource, addToProject: true)
+    temporaryProject = project!
+    let createdUnits = try temporaryProject.units
+    guard createdUnits.contains(where: { $0.file == projectHeader }),
+      createdUnits.contains(where: { $0.file == projectSource })
+    else { throw Problem("Class wizard did not add files to the project") }
+    let member = MemberFunctionBlueprint(
+      owner: "ProjectWidget", returnType: "int", name: "value", arguments: "int input",
+      access: "public", isStatic: false, isVirtual: false, isPure: false, isInline: false,
+      addTodo: true)
+    try addMemberFunction(member, to: projectHeader)
+    guard
+      tabs.first(where: { $0.url == projectHeader })?.text.string.contains("value(int input);")
+        == true,
+      tabs.first(where: { $0.url == projectSource })?.text.string.contains("ProjectWidget::value")
+        == true
+    else { throw Problem("Member function wizard did not update both files") }
+    for tab in tabs.reversed() where tab.url == projectHeader || tab.url == projectSource {
+      tab.dirty = false
+      guard close(tab) else {
+        throw Problem("Project class wizard files were unexpectedly modified")
+      }
+    }
+    project = originalProject
+    select(original)
+    print("PASS: class wizard creates files and adds to project")
+  }
+
   func testDebugger() {
     let log = logs["Debug"] ?? ""
     if testPhase == 1 && log.contains("stop reason = breakpoint") {
@@ -92,7 +261,47 @@ extension IDE {
       runner?.write("quit\n")
     }
   }
+  func testConsoleOutput() {
+    if testPhase == 4, smokeExpectedTerminalSize == nil,
+      consoleTerminal.plainText.contains("Enter value:")
+    {
+      let contentSize = window.contentRect(forFrameRect: window.frame).size
+      smokeOriginalContentSize = contentSize
+      window.setContentSize(NSSize(width: contentSize.width + 100, height: contentSize.height + 80))
+      window.displayIfNeeded()
+      arrange()
+      smokeExpectedTerminalSize = terminalDimensions()
+      input.stringValue = "41"
+      sendInput()
+    }
+    if testPhase == 5, output.string.contains("TUI ready") {
+      guard consoleTerminal.alternate, !output.string.contains("primary-before"),
+        let up = NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [.function],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, characters: "\u{f700}", charactersIgnoringModifiers: "\u{f700}",
+          isARepeat: false, keyCode: 126), routeConsoleKey(up)
+      else {
+        print("FAIL: curses screen or direct key delivery", logs)
+        exit(1)
+      }
+      testPhase = 6
+    }
+  }
+
   func smokeDone(_ status: Int32) {
+    if testPhase >= 5 {
+      guard testPhase == 6, status == 0, !consoleTerminal.alternate,
+        output.string.contains("primary-before"), output.string.contains("primary-after"),
+        !output.string.contains("TUI ready")
+      else {
+        print("FAIL: ncurses", logs, output.string)
+        exit(1)
+      }
+      print("PASS: ncurses alternate screen, immediate KEY_UP and primary screen restoration")
+      NSApp.terminate(nil)
+      return
+    }
     if status != 0 || logs["Console"]?.contains("Hello world!") != true {
       print(logs)
       exit(1)
@@ -113,7 +322,7 @@ extension IDE {
         guard let root = project?.root, closeAll() else { throw Problem("Project close") }
         let src = root.appendingPathComponent("devcpp-smoke-input.c")
         try
-          "#include <stdio.h>\n#include <unistd.h>\nint main(void){ if(!isatty(0)||!isatty(1))return 2; printf(\"Enter value: \" ); int n; if(scanf(\"%d\",&n)!=1)return 1; printf(\"Hello world! %d\\n\",n+1); return 0; }"
+          "#include <stdio.h>\n#include <unistd.h>\n#include <sys/ioctl.h>\nint main(void){ struct winsize w; if(!isatty(0)||!isatty(1)||ioctl(1,TIOCGWINSZ,&w)!=0||!w.ws_row||!w.ws_col)return 2; printf(\"Terminal size: %u x %u\\nEnter value: \" ,w.ws_row,w.ws_col); int n; if(scanf(\"%d\",&n)!=1)return 1; if(ioctl(1,TIOCGWINSZ,&w)!=0)return 3; printf(\"\\033[31mHello world! %d · TTY after %u x %u\\033[0m\\n\",n+1,w.ws_row,w.ws_col); return 0; }"
           .write(to: src, atomically: true, encoding: .utf8)
         try open(src)
         performAction("CompRun")
@@ -121,11 +330,41 @@ extension IDE {
       return
     }
     guard testPhase == 4, let console = logs["Console"],
-      console.contains("Enter value: "), console.contains("Hello world! 42") else {
+      console.contains("Enter value: "), console.contains("Hello world! 42"),
+      consoleTerminal.plainText.contains("Hello world! 42"),
+      let expectedSize = smokeExpectedTerminalSize,
+      consoleTerminal.plainText.contains(
+        "TTY after \(expectedSize.rows) x \(expectedSize.columns)")
+    else {
       print("FAIL: stdin", logs)
       exit(1)
     }
-    print("PASS: C single-file compile, stdin and stdout")
-    NSApp.terminate(nil)
+    let colorRange = consoleTerminal.plainText.ns.range(of: "Hello world! 42")
+    let color =
+      output.textStorage?.attribute(.foregroundColor, at: colorRange.location, effectiveRange: nil)
+      as? NSColor
+    guard color != nil, color!.redComponent > color!.greenComponent else {
+      print("FAIL: ANSI foreground rendering")
+      exit(1)
+    }
+    if let smokeOriginalContentSize {
+      window.setContentSize(smokeOriginalContentSize)
+      arrange()
+      self.smokeOriginalContentSize = nil
+    }
+    print("PASS: C compile, PTY input and ANSI color rendering")
+    testPhase = 5
+    attempt {
+      guard let root = selected?.url?.deletingLastPathComponent(), closeAll() else {
+        throw Problem("Cannot open terminal fixture")
+      }
+      var fixture = DevProject(
+        new: root.appendingPathComponent("ConsoleTUI.dev"), type: 1, cpp: false)
+      try fixture.add(root.appendingPathComponent("ConsoleTUI.c"))
+      fixture.set("Linker", "-lncurses")
+      try fixture.save()
+      try open(fixture.url)
+      performAction("CompRun")
+    }
   }
 }

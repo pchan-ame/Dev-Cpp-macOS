@@ -19,7 +19,7 @@ from pathlib import Path
 import sys
 with ZipFile(sys.argv[1]) as z:
     assert z.testzip() is None
-    for name in ['LICENSE','COPYING.txt','AStyle/doc/LICENSE.md','Source/devcpp.dpr','Source/VCL/DDetours/LICENSE','Source/VCL/SVGIconImageList/LICENSE','macOS/Makefile','macOS/Icon.swift',*[str(f.relative_to('..')) for f in Path('../macOS/Sources').glob('*.swift')]]:
+    for name in ['LICENSE','COPYING.txt','AStyle/doc/LICENSE.md','Source/devcpp.dpr','Source/VCL/DDetours/LICENSE','Source/VCL/SVGIconImageList/LICENSE','macOS/Makefile','macOS/Icon.swift','macOS/Tests/TerminalTests.swift','macOS/Tests/ConsoleTUI.c',*[str(f.relative_to('..')) for f in Path('../macOS/Sources').glob('*.swift')]]:
         assert z.read('DevCpp/'+name) == (Path('..')/name).read_bytes(),name
 print('PASS: source, icon, original notices and licenses')
 PY

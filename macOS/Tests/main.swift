@@ -20,6 +20,216 @@ func test() throws {
   let dir = fm.temporaryDirectory.appendingPathComponent("测试 \(UUID())", isDirectory: true)
   try fm.createDirectory(at: dir, withIntermediateDirectories: true)
   defer { try? fm.removeItem(at: dir) }
+  try check(
+    EditorPreferences.indentation(
+      before: "\tif (ready) {", autoIndent: true, addIndent: true, useTabs: true, tabWidth: 4)
+      == "\t\t",
+    "Tab-based block indentation")
+  try check(
+    EditorPreferences.indentation(
+      before: "  namespace demo {", autoIndent: true, addIndent: true, useTabs: false, tabWidth: 2)
+      == "    ",
+    "Space-based block indentation")
+  try check(
+    EditorPreferences.indentation(
+      before: "  value;", autoIndent: true, addIndent: true, useTabs: false, tabWidth: 2) == "  ",
+    "Preserved indentation")
+  try check(
+    EditorPreferences.indentation(
+      before: "\tvalue {", autoIndent: false, addIndent: true, useTabs: true, tabWidth: 4
+    ).isEmpty,
+    "Disabled auto indentation")
+  try check(
+    EditorPreferences.trimTrailingWhitespace("a  \r\nb\t\n") == "a\r\nb\n",
+    "Trailing whitespace normalization")
+  let settingsDomain = "org.dev-cpp.macOS.porting-tests"
+  let settings = UserDefaults(suiteName: settingsDomain)!
+  settings.removePersistentDomain(forName: settingsDomain)
+  try check(
+    EditorPreferences.defaultLanguageIndex(in: settings) == 0, "Default C++ project language")
+  settings.set(false, forKey: "defaultCpp")
+  try check(EditorPreferences.defaultLanguageIndex(in: settings) == 1, "Default C project language")
+  settings.set(30, forKey: "recentLimit")
+  try check(EditorPreferences.recentLimit(in: settings) == 15, "Recent list upper limit")
+  settings.set(-4, forKey: "recentLimit")
+  try check(EditorPreferences.recentLimit(in: settings) == 0, "Recent list lower limit")
+  let sampleFile = dir.appendingPathComponent("sample.cpp")
+  let epoch = Date(timeIntervalSince1970: 0)
+  try check(
+    EditorPreferences.autoSaveURL(for: sampleFile, mode: 0, at: epoch) == nil,
+    "Autosave overwrite mode")
+  try check(
+    EditorPreferences.autoSaveURL(for: sampleFile, mode: 1, at: epoch)?.lastPathComponent
+      == "sample.0.cpp",
+    "Unix timestamp autosave path")
+  let expectedTimestamp = DateFormatter()
+  expectedTimestamp.locale = Locale(identifier: "en_US_POSIX")
+  expectedTimestamp.timeZone = .current
+  expectedTimestamp.dateFormat = "yyyy MM dd HH mm ss"
+  try check(
+    EditorPreferences.autoSaveURL(for: sampleFile, mode: 2, at: epoch)?.lastPathComponent
+      == "sample.\(expectedTimestamp.string(from: epoch)).cpp",
+    "Formatted timestamp autosave path")
+  settings.removePersistentDomain(forName: settingsDomain)
+  let terminal = AnsiTerminal()
+  terminal.feed("state: 0%\rstate: 100%\n")
+  try check(terminal.plainText == "state: 100%\n", "Carriage return replaces terminal line")
+  terminal.reset()
+  terminal.feed("plain \u{1b}[31")
+  terminal.feed("mred\u{1b}[0m done\n")
+  try check(terminal.plainText == "plain red done\n", "Split ANSI color sequence")
+  try check(terminal.lines[0][6].style.foreground == .indexed(1), "ANSI foreground color state")
+  terminal.reset()
+  terminal.feed("abcdef\u{1b}[3G\u{1b}[Kxy\n")
+  try check(terminal.plainText == "abxy\n", "Cursor movement and erase-to-end")
+  terminal.reset()
+  terminal.feed("x\u{1b}[38;2;1;2;3my\n")
+  try check(terminal.lines[0][1].style.foreground == .rgb(1, 2, 3), "ANSI truecolor")
+  let generatedClass = try ClassFileGenerator.generate(
+    ClassBlueprint(
+      name: "Widget", arguments: "int value", baseName: "BaseWidget", baseHeader: "BaseWidget.h",
+      access: "protected", constructor: true, destructor: true),
+    headerName: "widget class.h")
+  try check(
+    generatedClass.header.contains("#ifndef DEVCPP_WIDGET_CLASS_H")
+      && generatedClass.header.contains("class Widget : protected BaseWidget")
+      && generatedClass.header.contains("Widget(int value);")
+      && generatedClass.header.contains("~Widget();"),
+    "Class wizard header generation")
+  try check(
+    generatedClass.source.contains("#include \"widget class.h\"")
+      && generatedClass.source.contains("Widget::Widget(int value)")
+      && generatedClass.source.contains("Widget::~Widget()"),
+    "Class wizard source generation")
+  let baseHeader = dir.appendingPathComponent("BaseWidget.h")
+  let generatedHeader = dir.appendingPathComponent("widget class.h")
+  let generatedSource = dir.appendingPathComponent("Widget.cpp")
+  try "class BaseWidget { public: virtual ~BaseWidget() = default; };\n".write(
+    to: baseHeader, atomically: true, encoding: .utf8)
+  try generatedClass.header.write(to: generatedHeader, atomically: true, encoding: .utf8)
+  try generatedClass.source.write(to: generatedSource, atomically: true, encoding: .utf8)
+  _ = try run(
+    Command(
+      "/usr/bin/clang++", ["-std=c++17", "-fsyntax-only", "-I", dir.path, generatedSource.path]),
+    at: dir)
+  print("PASS: class wizard files and inheritance compile")
+  let memberHeader = """
+    class MemberTarget {
+    public:
+      virtual ~MemberTarget() = default;
+    private:
+      int value;
+    };
+    """
+  let blueprint = MemberFunctionBlueprint(
+    owner: "MemberTarget", returnType: "int", name: "calculate", arguments: "int input",
+    access: "public", isStatic: false, isVirtual: false, isPure: false, isInline: false,
+    addTodo: true)
+  let memberHeaderWithDeclaration = try CxxMemberEditor.insert(blueprint, into: memberHeader)
+  try check(
+    memberHeaderWithDeclaration.contains("int calculate(int input);")
+      && memberHeaderWithDeclaration.contains("virtual ~MemberTarget"),
+    "Member wizard declaration insertion")
+  let memberSource = dir.appendingPathComponent("MemberTarget.cpp")
+  try memberHeaderWithDeclaration.write(
+    to: dir.appendingPathComponent("MemberTarget.h"), atomically: true, encoding: .utf8)
+  try ("#include \"MemberTarget.h\"\n" + blueprint.definition).write(
+    to: memberSource, atomically: true, encoding: .utf8)
+  _ = try run(
+    Command(
+      "/usr/bin/clang++", ["-std=c++17", "-fsyntax-only", "-I", dir.path, memberSource.path]),
+    at: dir)
+  let abstractBlueprint = MemberFunctionBlueprint(
+    owner: "MemberTarget", returnType: "void", name: "reset", arguments: "", access: "protected",
+    isStatic: false, isVirtual: true, isPure: true, isInline: false, addTodo: false)
+  let abstractHeader = try CxxMemberEditor.insert(
+    abstractBlueprint, into: memberHeaderWithDeclaration)
+  try abstractHeader.write(
+    to: dir.appendingPathComponent("MemberTarget.h"), atomically: true, encoding: .utf8)
+  _ = try run(
+    Command(
+      "/usr/bin/clang++", ["-std=c++17", "-fsyntax-only", "-I", dir.path, memberSource.path]),
+    at: dir)
+  print("PASS: member wizard declarations and implementation compile")
+  let propertyHeader = dir.appendingPathComponent("PropertyHolder.h")
+  let propertySource = dir.appendingPathComponent("PropertyHolder.cpp")
+  let propertyBlueprint = MemberVariableBlueprint(
+    owner: "PropertyHolder", type: "int", name: "value", access: "private",
+    getter: "GetValue", setter: "SetValue", makeGetter: true, inlineGetter: false,
+    makeSetter: true, inlineSetter: false)
+  let property = try MemberVariableEditor.generate(
+    propertyBlueprint,
+    header: "class PropertyHolder {\npublic:\n\tvoid reset();\n};\n",
+    source: "#include \"PropertyHolder.h\"\n")
+  try property.header.write(to: propertyHeader, atomically: true, encoding: .utf8)
+  try property.implementation!.write(to: propertySource, atomically: true, encoding: .utf8)
+  let propertyMain = dir.appendingPathComponent("property_main.cpp")
+  try
+    "#include \"PropertyHolder.h\"\nint main(){PropertyHolder h;h.SetValue(23);return h.GetValue()==23?0:1;}\n"
+    .write(to: propertyMain, atomically: true, encoding: .utf8)
+  let propertyBinary = dir.appendingPathComponent("property-test")
+  _ = try run(
+    Command(
+      "/usr/bin/clang++",
+      [
+        "-std=c++17", propertySource.path, propertyMain.path,
+        "-o", propertyBinary.path,
+      ]), at: dir)
+  _ = try run(Command(propertyBinary.path, []), at: dir)
+
+  let inlineBlueprint = MemberVariableBlueprint(
+    owner: "InlineHolder", type: "unsigned long", name: "count", access: "private",
+    getter: "GetCount", setter: "SetCount", makeGetter: true, inlineGetter: true,
+    makeSetter: true, inlineSetter: true)
+  let inlineProperty = try MemberVariableEditor.generate(
+    inlineBlueprint, header: "struct InlineHolder {};\n", source: nil)
+  try check(inlineProperty.implementation == nil, "Inline variable accessors need no source")
+  let inlineHeader = dir.appendingPathComponent("InlineHolder.h")
+  try inlineProperty.header.write(to: inlineHeader, atomically: true, encoding: .utf8)
+  let inlineMain = dir.appendingPathComponent("inline_main.cpp")
+  try
+    "#include \"InlineHolder.h\"\nint main(){InlineHolder h;h.SetCount(9);return h.GetCount()==9?0:1;}\n"
+    .write(to: inlineMain, atomically: true, encoding: .utf8)
+  let inlineBinary = dir.appendingPathComponent("inline-test")
+  _ = try run(
+    Command("/usr/bin/clang++", ["-std=c++17", inlineMain.path, "-o", inlineBinary.path]),
+    at: dir)
+  _ = try run(Command(inlineBinary.path, []), at: dir)
+  var rejectedProperty = false
+  do {
+    _ = try MemberVariableEditor.generate(
+      MemberVariableBlueprint(
+        owner: "PropertyHolder", type: "int", name: "bad-name", access: "private",
+        getter: "GetValue", setter: "SetValue", makeGetter: false, inlineGetter: false,
+        makeSetter: false, inlineSetter: false),
+      header: property.header, source: nil)
+  } catch { rejectedProperty = true }
+  try check(rejectedProperty, "Variable wizard rejects invalid identifiers")
+  print("PASS: member variable scope, inline and source accessors compile")
+  let nestedClassSource = """
+    class OuterTarget {
+      class InnerTarget {
+      public:
+        int nested;
+      };
+    };
+    """
+  let outerBlueprint = MemberFunctionBlueprint(
+    owner: "OuterTarget", returnType: "void", name: "reset", arguments: "", access: "public",
+    isStatic: false, isVirtual: false, isPure: false, isInline: true, addTodo: false)
+  let nestedResult = try CxxMemberEditor.insert(outerBlueprint, into: nestedClassSource)
+  guard let outerMember = nestedResult.range(of: "void reset()"),
+    let nestedDeclaration = nestedResult.range(of: "class InnerTarget")
+  else { throw Problem("Nested class insertion fixture") }
+  try check(outerMember.lowerBound < nestedDeclaration.lowerBound, "Nested class scope isolation")
+  let nestedHeader = dir.appendingPathComponent("Nested.h")
+  try nestedResult.write(to: nestedHeader, atomically: true, encoding: .utf8)
+  let nestedCompile = dir.appendingPathComponent("Nested.cpp")
+  try "#include \"Nested.h\"\n".write(to: nestedCompile, atomically: true, encoding: .utf8)
+  _ = try run(
+    Command(
+      "/usr/bin/clang++", ["-std=c++17", "-fsyntax-only", "-I", dir.path, nestedCompile.path]),
+    at: dir)
   for i in SourceText.formats.indices {
     var doc = SourceText(i == 5 ? "café\n" : "你好\n")
     doc.format = i
@@ -190,7 +400,8 @@ func test() throws {
   let unitBuild = try Build(file: main, project: unitCustom)
   try unitBuild.prepare(clean: true)
   for command in unitBuild.commands { _ = try run(command, at: dir) }
-  try check(try run(Command(unitBuild.output.path, []), at: dir).trim == "answer=42", "Custom unit build")
+  try check(
+    try run(Command(unitBuild.output.path, []), at: dir).trim == "answer=42", "Custom unit build")
   try unitBuild.prepare(clean: true)
   try check(
     !fm.fileExists(atPath: unitBuild.output.path)
@@ -227,8 +438,10 @@ func test() throws {
   let cbMain = cbRoot.appendingPathComponent("src/main.cpp")
   let cbHeader = cbRoot.appendingPathComponent("include dir/value header.h")
   try fm.createDirectory(at: cbMain.deletingLastPathComponent(), withIntermediateDirectories: true)
-  try fm.createDirectory(at: cbHeader.deletingLastPathComponent(), withIntermediateDirectories: true)
-  try "#ifndef GLOBAL\n#error missing project-level compiler flags\n#endif\n#define CB_VALUE VALUE\n"
+  try fm.createDirectory(
+    at: cbHeader.deletingLastPathComponent(), withIntermediateDirectories: true)
+  try
+    "#ifndef GLOBAL\n#error missing project-level compiler flags\n#endif\n#define CB_VALUE VALUE\n"
     .write(to: cbHeader, atomically: true, encoding: .utf8)
   try """
   #include <stdio.h>
@@ -263,7 +476,8 @@ func test() throws {
   try check(cbImported.name == "Imported CB", "Code::Blocks project title")
   try check(cbImported.get("Folder", "Unit1") == "Sources/C++", "Code::Blocks virtual folder")
   try check(try cbImported.units.count == 2, "Code::Blocks project-level units")
-  try check(try !cbImported.units[1].compile && !cbImported.units[1].link, "Code::Blocks header default")
+  try check(
+    try !cbImported.units[1].compile && !cbImported.units[1].link, "Code::Blocks header default")
   try check(cbImported.get("Includes").contains("include dir"), "Code::Blocks project include path")
   let cbPlan = try Build(file: cbMain, project: cbImported)
   try cbPlan.prepare(clean: true)

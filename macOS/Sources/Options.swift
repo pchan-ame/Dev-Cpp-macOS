@@ -38,7 +38,7 @@ extension IDE {
         of: "<PROJECT>", with: project?.url.path ?? ""
       ).replacingOccurrences(of: "<DIR>", with: dir.path)
     }
-    logs["Console"] = ""
+    resetConsole()
     switchChannel("Console")
     try execute(Command(path, args), dir: dir, key: "Console") {
       self.append("\nExit: \($0)\n", "Console")

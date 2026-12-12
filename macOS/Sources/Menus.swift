@@ -127,6 +127,7 @@ extension IDE {
     if let monitor { NSEvent.removeMonitor(monitor) }
     monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
       guard let self, event.window === self.window else { return event }
+      if self.routeConsoleKey(event) { return nil }
       let mods = event.modifierFlags.intersection([.command, .option, .shift, .control])
       guard !mods.contains(.command), !mods.contains(.option),
         let scalar = event.charactersIgnoringModifiers?.uppercased().unicodeScalars.first
@@ -204,14 +205,7 @@ extension IDE {
           try ProjectTemplate.store(project, name: name)
         }
       case "NewClass":
-        if let name = prompt("Class name"),
-          name.range(of: #"^[A-Za-z_]\w*$"#, options: .regularExpression) != nil
-        {
-          newTab()
-          selected?.text.insertText(
-            "class \(name) {\npublic:\n\t\(name)() = default;\n};\n",
-            replacementRange: NSRange(location: 0, length: 0))
-        }
+        try newClassWizard()
       case "ImportMSVC":
         let panel = NSOpenPanel()
         panel.title = "Visual C++ (.dsp / .vcxproj)"
@@ -346,13 +340,7 @@ extension IDE {
         {
           defaults.set(s, forKey: k)
         }
-      case "EditorOptions":
-        if let n = prompt("Font size (9–48)"), let size = Int(n), (9...48).contains(size) {
-          defaults.set(size, forKey: "font")
-          for t in tabs {
-            t.text.font = .monospacedSystemFont(ofSize: CGFloat(size), weight: .regular)
-          }
-        }
+      case "EditorOptions": editorOptions()
       case "PackageManager", "PackageCheck": try packageManager(key == "PackageCheck")
       case "ConfigTools": try configureTools()
       case "ConfigdevShortcuts": try configureKeys()

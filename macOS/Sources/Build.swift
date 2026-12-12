@@ -33,6 +33,8 @@ struct Build {
   var warnings = [String]()
   private var objectFiles = [URL]()
   private var unitMakefiles = [URL: String]()
+  private var generatedFiles = [URL: Data]()
+  private var generatedCopies = [(source: URL, destination: URL)]()
   init(
     file: URL, project: DevProject? = nil, debug: Bool = true, syntax: Bool = false,
     flags: String = "", windows: Bool = false, profile: Bool = false
@@ -124,6 +126,62 @@ struct Build {
       guard windows && kind == 1 else { throw Problem("GPROF requires a TDM-GCC console target.") }
       shared.append("-pg")
       ld.append("-pg")
+    }
+    if windows, let project {
+      let iconValue = project.get("Icon").trim
+      let hasVersion = project.get("IncludeVersionInfo") == "1"
+      let hasManifest = project.get("SupportXPThemes") == "1"
+      if !iconValue.isEmpty || hasVersion || hasManifest {
+        var iconName: String?
+        if !iconValue.isEmpty {
+          let icon = try project.path(iconValue)
+          guard FileManager.default.fileExists(atPath: icon.path) else {
+            throw Problem("Project icon does not exist: \(iconValue)")
+          }
+          let staged = buildCache.appendingPathComponent("DevCppProjectIcon.ico")
+          generatedCopies.append((icon, staged))
+          iconName = staged.lastPathComponent
+        }
+        let manifestURL = buildCache.appendingPathComponent("DevCppProject.manifest")
+        let manifestName = hasManifest ? manifestURL.lastPathComponent : nil
+        if hasManifest {
+          generatedFiles[manifestURL] = Data(
+            WindowsResourceScript.manifest(name: target).utf8)
+        }
+        let version = hasVersion
+          ? WindowsVersionResource(project: project, outputName: outputName, kind: kind) : nil
+        let resource = buildCache.appendingPathComponent("DevCppProject_private.rc")
+        let resourceObject = objectRoot.appendingPathComponent("project_resource.o")
+        generatedFiles[resource] = Data(
+          WindowsResourceScript.make(
+            icon: iconName, version: version, manifest: manifestName,
+            includeVersionHeader: hasVersion).utf8)
+        var args = ["-I", buildCache.path]
+        for path in try project.get("ResourceIncludes").arguments(list: true) {
+          args += ["-I", try project.path(path).path]
+        }
+        commands.append(
+          Command("windres", args + ["-i", resource.path, "-O", "coff", "-o", resourceObject.path]))
+        objects.append(resourceObject.path)
+        plannedObjects.append(resourceObject)
+      } else if !project.get("PrivateResource").trim.isEmpty {
+        let privateResource = try project.path(project.get("PrivateResource"))
+        if FileManager.default.fileExists(atPath: privateResource.path),
+          let contents = try? String(contentsOf: privateResource, encoding: .utf8),
+          !contents.contains("THIS FILE WILL BE OVERWRITTEN BY DEV-C++")
+        {
+          let resourceObject = objectRoot.appendingPathComponent("project_resource.o")
+          var args = ["-I", privateResource.deletingLastPathComponent().path]
+          for path in try project.get("ResourceIncludes").arguments(list: true) {
+            args += ["-I", try project.path(path).path]
+          }
+          commands.append(
+            Command(
+              "windres", args + ["-i", privateResource.path, "-O", "coff", "-o", resourceObject.path]))
+          objects.append(resourceObject.path)
+          plannedObjects.append(resourceObject)
+        }
+      }
     }
     shared += debug ? ["-g", "-O0", "-D__DEBUG__"] : ["-O2"]
     for (i, u) in sources.enumerated() where u.compile {
@@ -238,6 +296,15 @@ struct Build {
           try fm.removeItem(at: f)
         }
       }
+    }
+    for (source, destination) in generatedCopies {
+      if FileManager.default.fileExists(atPath: destination.path) {
+        try FileManager.default.removeItem(at: destination)
+      }
+      try FileManager.default.copyItem(at: source, to: destination)
+    }
+    for (file, data) in generatedFiles {
+      try data.write(to: file, options: .atomic)
     }
   }
   func debugger(_ stops: [URL: Set<Int>], batch: [String] = []) -> Command {

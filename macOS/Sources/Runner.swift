@@ -7,11 +7,18 @@ final class Job {
   let process: Process, input = Pipe(), output = Pipe()
   private let ptyMaster: FileHandle?
   private var ptySlaves = [FileHandle]()
-  init(_ cmd: Command, root: URL, pty: Bool = false) {
+  private var ptyRows: UInt16
+  private var ptyColumns: UInt16
+  init(_ cmd: Command, root: URL, pty: Bool = false, rows: UInt16 = 24, columns: UInt16 = 80) {
+    ptyRows = rows
+    ptyColumns = columns
     process = cmd.process(in: root)
     var master: Int32 = -1
     var slave: Int32 = -1
-    if pty, openpty(&master, &slave, nil, nil, nil) == 0 {
+    var size = winsize()
+    size.ws_row = rows
+    size.ws_col = columns
+    if pty, openpty(&master, &slave, nil, nil, &size) == 0 {
       // Keep canonical input (so Return and Ctrl+D behave like a terminal),
       // but disable the slave's echo because the IDE displays submitted text.
       var term = termios()
@@ -51,17 +58,38 @@ final class Job {
       if master >= 0 { close(master) }
     }
   }
+  var usesPTY: Bool { ptyMaster != nil }
+  var immediateInput: Bool {
+    guard let ptyMaster, process.isRunning else { return false }
+    var term = termios()
+    return tcgetattr(ptyMaster.fileDescriptor, &term) == 0 && term.c_lflag & tcflag_t(ICANON) == 0
+  }
   func start(_ read: @escaping (String) -> Void, done: @escaping (Int32) -> Void) throws {
+    if usesPTY {
+      var environment = process.environment ?? ProcessInfo.processInfo.environment
+      environment["TERM"] = "xterm-256color"
+      process.environment = environment
+    }
     try process.run()
     // Process has duplicated the descriptors into the child. Keeping these
     // parent-side handles open would prevent the master from seeing EOF.
     for handle in ptySlaves { handle.closeFile() }
     ptySlaves.removeAll()
     DispatchQueue.global(qos: .userInitiated).async { [self] in
-      defer { ptyMaster?.closeFile() }
       var pending = Data()
+      var buffer = [UInt8](repeating: 0, count: 4096)
+      let master = ptyMaster?.fileDescriptor
       while true {
-        let bytes = ptyMaster?.readData(ofLength: 4096) ?? output.fileHandleForReading.availableData
+        let bytes: Data
+        if let master {
+          // A short read can be the prompt for the next key. Never wait for
+          // an entire 4 KiB block before forwarding it to the window.
+          let count = Darwin.read(master, &buffer, 4096)
+          if count < 0 && errno == EINTR { continue }
+          bytes = Data(buffer.prefix(max(0, count)))
+        } else {
+          bytes = output.fileHandleForReading.availableData
+        }
         pending.append(bytes)
         var end = pending.endIndex
         if !bytes.isEmpty, let start = pending.lastIndex(where: { $0 & 0xc0 != 0x80 }) {
@@ -77,7 +105,10 @@ final class Job {
         if bytes.isEmpty { break }
       }
       process.waitUntilExit()
-      DispatchQueue.main.async { done(self.process.terminationStatus) }
+      DispatchQueue.main.async {
+        self.ptyMaster?.closeFile()
+        done(self.process.terminationStatus)
+      }
     }
   }
   func write(_ s: String) {
@@ -94,6 +125,18 @@ final class Job {
     } else {
       try? input.fileHandleForWriting.close()
     }
+  }
+  func resize(rows: UInt16, columns: UInt16) {
+    guard let ptyMaster, rows > 0, columns > 0,
+      rows != ptyRows || columns != ptyColumns
+    else { return }
+    ptyRows = rows
+    ptyColumns = columns
+    var size = winsize()
+    size.ws_row = rows
+    size.ws_col = columns
+    _ = ioctl(ptyMaster.fileDescriptor, TIOCSWINSZ, &size)
+    if process.isRunning { _ = kill(process.processIdentifier, SIGWINCH) }
   }
   func stop() {
     eof()
@@ -112,11 +155,19 @@ extension IDE {
     guard runner == nil else { throw Problem("Stop the current task first (F6).") }
     // LLDB/GDB use a machine-readable line protocol on stdin/stdout.  Keep
     // their channels as pipes; program and shell consoles get a real PTY.
-    let job = Job(cmd, root: dir, pty: key == "Console")
+    let size = terminalDimensions()
+    let job = Job(cmd, root: dir, pty: key == "Console", rows: size.rows, columns: size.columns)
+    if job.usesPTY {
+      consoleTerminal.resize(rows: Int(size.rows), columns: Int(size.columns))
+      consoleTerminal.reply = { [weak job] response in
+        if job?.immediateInput == true { job?.write(response) }
+      }
+    }
     try job.start(
       { [weak self] s in
         guard let self else { return }
-        self.append(s, key)
+        self.append(s, key, fromPTY: self.runner?.usesPTY == true)
+        if self.testing && key == "Console" { self.testConsoleOutput() }
         if self.testing && key == "Debug" { self.testDebugger() }
         if key == "Compile Log" { self.append(s, "Compiler") }
         if key == "Debug", s.contains("stop reason") || s.contains("Breakpoint ") {
@@ -133,6 +184,11 @@ extension IDE {
       },
       done: { [weak self] status in
         guard let self else { return }
+        if key == "Console" {
+          self.consoleTerminal.reply = nil
+          self.consoleTerminal.finish()
+          if self.channel == key { self.output.display(self.consoleTerminal) }
+        }
         self.runner = nil
         self.refresh(false)
         finished(status)
@@ -180,7 +236,7 @@ extension IDE {
       throw Problem("Compile first (F9).")
     }
     let key = debug ? "Debug" : "Console"
-    logs[key] = ""
+    if key == "Console" { resetConsole() } else { logs[key] = "" }
     switchChannel(key)
     var stops = [URL: Set<Int>]()
     for t in tabs { if let file = t.url { stops[file] = t.stops } }
@@ -198,11 +254,11 @@ extension IDE {
       if self.testing { self.smokeDone(status) }
     }
     debugMode = debug
-    window.makeFirstResponder(input)
-    if testing && testPhase == 4 {
-      input.stringValue = "41"
-      sendInput()
+    if !debug && EditorPreferences.bool("minimizeOnRun", default: false, in: defaults) {
+      window.miniaturize(nil)
     }
+    window.makeFirstResponder(input)
+
   }
   func build(_ action: String) throws {
     if action == "Debug" && debugMode {
@@ -297,7 +353,7 @@ extension IDE {
     if FileManager.default.fileExists(atPath: b.profileData.path) {
       try FileManager.default.removeItem(at: b.profileData)
     }
-    logs["Console"] = ""
+    resetConsole()
     switchChannel("Console")
     try execute(
       Build.wine(Build.windowsPath(b.output.path), b.parameters), dir: b.cache, key: "Console"
@@ -346,7 +402,7 @@ extension IDE {
     } else {
       cmd = Command("/bin/zsh", ["-i"])
     }
-    logs["Console"] = ""
+    resetConsole()
     switchChannel("Console")
     try execute(cmd, dir: root, key: "Console") { self.append("\nExit: \($0)\n", "Console") }
     window.makeFirstResponder(input)

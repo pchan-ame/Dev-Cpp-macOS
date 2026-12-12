@@ -88,16 +88,22 @@ class IDE: NSObject, NSApplicationDelegate, NSWindowDelegate {
   var sidebar = "Project", channel = "Compiler", logs = [String: String]()
   var channels = ["Compiler", "Resources", "Compile Log", "Debug", "Find Results", "Console"]
   var sideHidden = false, bottomHidden = false, statusHidden = false, barsHidden = false
-  var runner: Job?, lastBuild: Build?, runArguments: String?, monitor: Any?
+  var runner: Job?, lastBuild: Build?, runArguments: String?, monitor: Any?, autoSaveTimer: Timer?
+  let consoleTerminal = AnsiTerminal()
   var debugMode = false, watches = [String]()
+  var classFolderField: NSTextField?
   var testing = CommandLine.arguments.contains("--smoke")
   var testPhase = 0
+  var smokeOriginalContentSize: NSSize?
+  var smokeExpectedTerminalSize: (rows: UInt16, columns: UInt16)?
   var defaults: UserDefaults { .standard }
   var savedSidebarWidth: CGFloat {
-    defaults.object(forKey: "sidebarWidth") == nil ? 212 : CGFloat(defaults.double(forKey: "sidebarWidth"))
+    defaults.object(forKey: "sidebarWidth") == nil
+      ? 212 : CGFloat(defaults.double(forKey: "sidebarWidth"))
   }
   var savedOutputHeight: CGFloat {
-    defaults.object(forKey: "outputHeight") == nil ? 220 : CGFloat(defaults.double(forKey: "outputHeight"))
+    defaults.object(forKey: "outputHeight") == nil
+      ? 220 : CGFloat(defaults.double(forKey: "outputHeight"))
   }
   func applicationDidFinishLaunching(_ note: Notification) {
     NSApp.appearance = NSAppearance(named: .darkAqua)
@@ -108,20 +114,24 @@ class IDE: NSObject, NSApplicationDelegate, NSWindowDelegate {
     window.center()
     window.setFrameAutosaveName("DevCppMain")
     root.arrange = { [weak self] in self?.arrange() }
-    for v in [welcome, bar, side, tabsBar, bottom, logScroll, status, input, encoding,
-      sideSplitter, bottomSplitter] {
+    for v in [
+      welcome, bar, side, tabsBar, bottom, logScroll, status, input, encoding,
+      sideSplitter, bottomSplitter,
+    ] {
       root.addSubview(v)
     }
     sideSplitter.dragged = { [weak self] x in
       guard let self else { return }
-      self.defaults.set(Double(min(max(170, x), self.root.bounds.width - 480)), forKey: "sidebarWidth")
+      self.defaults.set(
+        Double(min(max(170, x), self.root.bounds.width - 480)), forKey: "sidebarWidth")
       self.arrange()
       self.refreshSide()
     }
     bottomSplitter.dragged = { [weak self] y in
       guard let self else { return }
       let height = self.root.bounds.height - (self.statusHidden ? 0 : 24) - y
-      self.defaults.set(Double(min(max(100, height), self.root.bounds.height - 180)), forKey: "outputHeight")
+      self.defaults.set(
+        Double(min(max(100, height), self.root.bounds.height - 180)), forKey: "outputHeight")
       self.arrange()
     }
     status.font = .systemFont(ofSize: 12)
@@ -160,6 +170,7 @@ class IDE: NSObject, NSApplicationDelegate, NSWindowDelegate {
     switchChannel("Compiler")
     refresh(true)
     arrange()
+    configureAutoSave()
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
     if testing { DispatchQueue.main.async { self.smoke() } }
@@ -196,7 +207,8 @@ class IDE: NSObject, NSApplicationDelegate, NSWindowDelegate {
     bar.frame = NSRect(x: 0, y: 0, width: w, height: 84)
     side.isHidden = sideHidden
     side.frame = NSRect(x: 0, y: top, width: max(0, left - 3), height: y - top - 3)
-    sideScroll.frame = NSRect(x: 0, y: 27, width: side.bounds.width, height: side.bounds.height - 27)
+    sideScroll.frame = NSRect(
+      x: 0, y: 27, width: side.bounds.width, height: side.bounds.height - 27)
     sideList.frame.size.width = max(201, sideScroll.contentSize.width)
     for button in sideList.subviews.compactMap({ $0 as? NSButton }) {
       button.frame.size.width = max(80, sideList.bounds.width - 5)
@@ -207,18 +219,22 @@ class IDE: NSObject, NSApplicationDelegate, NSWindowDelegate {
     tabsBar.isHidden = selected == nil
     tabsBar.frame = NSRect(x: left, y: top, width: w - left, height: 27)
     let width = rightTab == nil ? w - left : (w - left - 3) / 2
+    let gutterWidth: CGFloat = EditorPreferences.bool("showGutter", default: true) ? 54 : 0
     for tab in tabs where tab === selected || tab === rightTab {
       let x = tab === rightTab ? left + width + 3 : left
-      tab.gutter.frame = NSRect(x: x, y: top + 27, width: 54, height: y - top - 30)
-      tab.scroll.frame = NSRect(x: x + 54, y: top + 27, width: width - 54, height: y - top - 30)
+      tab.gutter.isHidden = gutterWidth == 0
+      tab.gutter.frame = NSRect(x: x, y: top + 27, width: gutterWidth, height: y - top - 30)
+      tab.scroll.frame = NSRect(
+        x: x + gutterWidth, y: top + 27, width: width - gutterWidth, height: y - top - 30)
       tab.text.minSize = tab.scroll.contentSize
     }
     if let rightTab, selected === rightTab,
       let other = tabs.last(where: { $0 !== rightTab && $0.scroll.superview != nil })
     {
-      other.gutter.frame = NSRect(x: left, y: top + 27, width: 54, height: y - top - 30)
+      other.gutter.isHidden = gutterWidth == 0
+      other.gutter.frame = NSRect(x: left, y: top + 27, width: gutterWidth, height: y - top - 30)
       other.scroll.frame = NSRect(
-        x: left + 54, y: top + 27, width: width - 54, height: y - top - 30)
+        x: left + gutterWidth, y: top + 27, width: width - gutterWidth, height: y - top - 30)
       other.text.minSize = other.scroll.contentSize
     }
     bottom.frame = NSRect(x: 0, y: y, width: w, height: 28)
@@ -230,10 +246,29 @@ class IDE: NSObject, NSApplicationDelegate, NSWindowDelegate {
     logScroll.isHidden = bottomHidden
     logScroll.frame = NSRect(
       x: 2, y: y + 28, width: w - 4, height: max(0, h - height - y - 28 - (showInput ? 28 : 0)))
+    let size = terminalDimensions()
+    if !bottomHidden && channel == "Console" {
+      consoleTerminal.resize(rows: Int(size.rows), columns: Int(size.columns))
+      runner?.resize(rows: size.rows, columns: size.columns)
+    }
     status.isHidden = statusHidden
     status.frame = NSRect(x: 9, y: h - 21, width: w - 155, height: 19)
     encoding.isHidden = statusHidden
     encoding.frame = NSRect(x: w - 142, y: h - 24, width: 140, height: 24)
+  }
+  func terminalDimensions() -> (rows: UInt16, columns: UInt16) {
+    let font = output.font ?? .monospacedSystemFont(ofSize: 13, weight: .regular)
+    let cellWidth = max(("M" as NSString).size(withAttributes: [.font: font]).width, 1)
+    let lineHeight =
+      output.layoutManager?.defaultLineHeight(for: font)
+      ?? ceil(font.ascender - font.descender + font.leading)
+    let visible = logScroll.contentView.bounds
+    let padding = output.textContainer?.lineFragmentPadding ?? 0
+    let width = visible.width - 2 * (output.textContainerInset.width + padding)
+    let height = visible.height - 2 * output.textContainerInset.height
+    let columns = min(max(Int(width / cellWidth), 1), 1024)
+    let rows = min(max(Int(height / max(1, lineHeight)), 1), 512)
+    return (UInt16(rows), UInt16(columns))
   }
   func image(_ key: String) -> NSImage? {
     guard let icon = ui.actions[key]?.icon, !icon.isEmpty else { return nil }
@@ -415,23 +450,46 @@ class IDE: NSObject, NSApplicationDelegate, NSWindowDelegate {
       b.imagePosition = .imageLeading
       x += w + 1
     }
-    output.string = logs[name] ?? ""
+    arrange()
+    if name == "Console" {
+      output.display(consoleTerminal, interactive: runner?.immediateInput == true)
+    } else {
+      output.string = logs[name] ?? ""
+    }
     input.placeholderString =
       name == "Debug"
       ? (lastBuild?.windows == true ? "(gdb)" : "(lldb)")
       : "Standard input · Return to send · Ctrl+D for EOF"
-    arrange()
     output.scrollToEndOfDocument(nil)
   }
-  func append(_ text: String, _ key: String) {
+  func append(_ text: String, _ key: String, fromPTY: Bool = false) {
     logs[key, default: ""] += text
+    if key == "Console" {
+      consoleTerminal.feed(text, fromPTY: fromPTY)
+      // A full-screen program can redraw for hours. Retain only recent raw data.
+      if (logs[key]?.utf8.count ?? 0) > 1_048_576 {
+        logs[key] = String(decoding: logs[key]!.utf8.suffix(524288), as: UTF8.self)
+      }
+    }
     if key == channel {
-      output.textStorage?.append(
-        NSAttributedString(
-          string: text,
-          attributes: [.font: output.font ?? NSFont.systemFont(ofSize: 13), .foregroundColor: ink]))
+      if key == "Console" {
+        output.display(consoleTerminal, interactive: runner?.immediateInput == true)
+      } else {
+        output.textStorage?.append(
+          NSAttributedString(
+            string: text,
+            attributes: [
+              .font: output.font ?? NSFont.systemFont(ofSize: 13), .foregroundColor: ink,
+            ]))
+      }
       output.scrollToEndOfDocument(nil)
     }
+  }
+  func resetConsole(_ preamble: String = "") {
+    logs["Console"] = preamble
+    consoleTerminal.reset()
+    consoleTerminal.feed(preamble)
+    if channel == "Console" { output.display(consoleTerminal) }
   }
   func splitterSmoke() throws {
     let originalWidth = savedSidebarWidth
@@ -443,7 +501,10 @@ class IDE: NSObject, NSApplicationDelegate, NSWindowDelegate {
     else { throw Problem("Sidebar splitter layout") }
     defaults.set(Double(originalHeight + 37), forKey: "outputHeight")
     arrange()
-    guard abs((root.bounds.height - (statusHidden ? 0 : 24) - bottom.frame.minY) - (originalHeight + 37)) < 1
+    guard
+      abs(
+        (root.bounds.height - (statusHidden ? 0 : 24) - bottom.frame.minY) - (originalHeight + 37))
+        < 1
     else { throw Problem("Output splitter layout") }
     defaults.set(Double(originalWidth), forKey: "sidebarWidth")
     defaults.set(Double(originalHeight), forKey: "outputHeight")

@@ -12,12 +12,17 @@ extension IDE {
       let n = choose(
         local("EnviroOptions"),
         [
-          local("Change Theme"), local("Change Font"), local("Change Language"),
-          local("CompOptions"),
+          local("Change Theme"), local("Editor Options", "Editor Options"),
+          local("Change Language"),
+          local("CompOptions"), local("Project Defaults", "Project Defaults"),
         ])
     else { return }
     if n > 0 {
-      performAction(["", "EditorOptions", "Language", "CompOptions"][n])
+      if n == 4 {
+        environmentPreferences()
+      } else {
+        performAction(["", "EditorOptions", "Language", "CompOptions"][n])
+      }
       return
     }
     guard
@@ -36,14 +41,19 @@ extension IDE {
     guard selected == nil else { return }
     welcome.subviews.forEach { $0.removeFromSuperview() }
     welcome.layer?.backgroundColor = theme.cgColor
+    let files = testing ? [] : NSDocumentController.shared.recentDocumentURLs
+    let recentLimit = EditorPreferences.recentLimit(in: defaults)
+    let recentFiles = Array(files.prefix(recentLimit))
+    let contentHeight = max(315, CGFloat(217 + recentFiles.count * 25))
     let content = Surface(.clear)
-    content.frame = NSRect(x: 0, y: 0, width: 720, height: 315)
+    content.frame = NSRect(x: 0, y: 0, width: 720, height: contentHeight)
     welcome.addSubview(content)
     welcome.arrange = { [weak welcome, weak content] in
       guard let welcome, let content else { return }
       content.setFrameOrigin(
         NSPoint(
-          x: max(0, (welcome.bounds.width - 720) / 2), y: max(0, (welcome.bounds.height - 315) / 2))
+          x: max(0, (welcome.bounds.width - 720) / 2),
+          y: max(0, (welcome.bounds.height - contentHeight) / 2))
       )
     }
     func label(_ text: String, _ y: CGFloat, _ size: CGFloat, _ strong: Bool = false) {
@@ -73,16 +83,15 @@ extension IDE {
       b.image = icon
       b.imagePosition = .imageAbove
       let extra = button(
-        content, local(["Change Theme", "Change Font", "Change Language"][i]),
+        content, local(["Change Theme", "Editor Options", "Change Language"][i]),
         ["EnviroOptions", "EditorOptions", "Language"][i], x, 135, 146)
       extra.layer?.backgroundColor = line.cgColor
     }
-    let files = testing ? [] : NSDocumentController.shared.recentDocumentURLs
     let recent = button(content, local("Recent Files"), "Open", 245, 181, 270)
     recent.alignment = .left
     recent.font = .systemFont(ofSize: 13, weight: .semibold)
     button(content, local("NewProject"), "NewProject", 535, 181, 171).alignment = .right
-    for (i, file) in files.prefix(4).enumerated() {
+    for (i, file) in recentFiles.enumerated() {
       let item = button(
         content, file.lastPathComponent, "recent:\(i)", 245, 209 + CGFloat(i * 25), 461)
       item.alignment = .left

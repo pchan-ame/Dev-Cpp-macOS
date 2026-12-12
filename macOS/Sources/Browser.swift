@@ -69,16 +69,8 @@ extension IDE {
     case "BrowserViewIncludes": try inspectHeaders()
     case "BrowserShowInherited": symbols.inherited.toggle()
     case "BrowserNewClass": performAction("NewClass")
-    case "BrowserNewVar", "BrowserNewMember":
-      guard let t = selected, let type = prompt("Type", "int"), let name = prompt("Name"),
-        !name.isEmpty
-      else { return }
-      var text = type + " " + name
-      if key == "BrowserNewMember" {
-        guard let args = prompt("Parameters") else { return }
-        text += "(" + args + ")"
-      }
-      t.text.insertText(text + ";\n", replacementRange: t.text.selectedRange())
+    case "BrowserNewMember": try newMemberWizard()
+    case "BrowserNewVar": try newVariableWizard()
     case "BrowserGotoDeclaration", "BrowserGotoDefinition":
       if let t = selected {
         try insight(key == "BrowserGotoDeclaration" ? "GotoDeclEditor" : "GotoImplEditor", t)
