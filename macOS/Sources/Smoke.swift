@@ -23,6 +23,7 @@ extension IDE {
       try open(url)
       guard let tab = selected, tab.url != nil else { throw Problem("No editor") }
       try projectOptionsSmoke()
+      try splitterSmoke()
       guard NSApp.mainMenu?.items[1].title == local("File"), !local("Compile").isEmpty else {
         throw Problem("Menu resources")
       }

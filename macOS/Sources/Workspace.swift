@@ -45,12 +45,36 @@ class OutputView: NSTextView {
     }
   }
 }
+final class SplitterHandle: NSView {
+  enum Axis { case vertical, horizontal }
+  let axis: Axis
+  var dragged: ((CGFloat) -> Void)?
+  init(_ axis: Axis) {
+    self.axis = axis
+    super.init(frame: .zero)
+    wantsLayer = true
+    layer?.backgroundColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
+    layer?.zPosition = 100
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var isFlipped: Bool { true }
+  override func resetCursorRects() {
+    super.resetCursorRects()
+    addCursorRect(bounds, cursor: axis == .vertical ? .resizeLeftRight : .resizeUpDown)
+  }
+  override func mouseDragged(with event: NSEvent) {
+    guard let parent = superview else { return }
+    let point = parent.convert(event.locationInWindow, from: nil)
+    dragged?(axis == .vertical ? point.x : point.y)
+  }
+}
 class IDE: NSObject, NSApplicationDelegate, NSWindowDelegate {
   let window = NSWindow(
     contentRect: NSRect(x: 0, y: 0, width: 1180, height: 780),
     styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
   let root = Surface(line), bar = Surface(panelColor), side = Surface(rgb(0x45565f)),
     tabsBar = Surface(line), bottom = Surface(panelColor)
+  let sideSplitter = SplitterHandle(.vertical), bottomSplitter = SplitterHandle(.horizontal)
   let status = NSTextField(labelWithString: ""), input = NSTextField(), output = OutputView(),
     logScroll = NSScrollView()
   let compiler = NSPopUpButton(), functions = NSPopUpButton(), encoding = NSPopUpButton()
@@ -69,6 +93,12 @@ class IDE: NSObject, NSApplicationDelegate, NSWindowDelegate {
   var testing = CommandLine.arguments.contains("--smoke")
   var testPhase = 0
   var defaults: UserDefaults { .standard }
+  var savedSidebarWidth: CGFloat {
+    defaults.object(forKey: "sidebarWidth") == nil ? 212 : CGFloat(defaults.double(forKey: "sidebarWidth"))
+  }
+  var savedOutputHeight: CGFloat {
+    defaults.object(forKey: "outputHeight") == nil ? 220 : CGFloat(defaults.double(forKey: "outputHeight"))
+  }
   func applicationDidFinishLaunching(_ note: Notification) {
     NSApp.appearance = NSAppearance(named: .darkAqua)
     window.appearance = NSAppearance(named: .darkAqua)
@@ -78,8 +108,21 @@ class IDE: NSObject, NSApplicationDelegate, NSWindowDelegate {
     window.center()
     window.setFrameAutosaveName("DevCppMain")
     root.arrange = { [weak self] in self?.arrange() }
-    for v in [welcome, bar, side, tabsBar, bottom, logScroll, status, input, encoding] {
+    for v in [welcome, bar, side, tabsBar, bottom, logScroll, status, input, encoding,
+      sideSplitter, bottomSplitter] {
       root.addSubview(v)
+    }
+    sideSplitter.dragged = { [weak self] x in
+      guard let self else { return }
+      self.defaults.set(Double(min(max(170, x), self.root.bounds.width - 480)), forKey: "sidebarWidth")
+      self.arrange()
+      self.refreshSide()
+    }
+    bottomSplitter.dragged = { [weak self] y in
+      guard let self else { return }
+      let height = self.root.bounds.height - (self.statusHidden ? 0 : 24) - y
+      self.defaults.set(Double(min(max(100, height), self.root.bounds.height - 180)), forKey: "outputHeight")
+      self.arrange()
     }
     status.font = .systemFont(ofSize: 12)
     status.textColor = ink
@@ -145,14 +188,21 @@ class IDE: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let w = root.bounds.width
     let h = root.bounds.height
     let top: CGFloat = barsHidden ? 0 : 84
-    let left: CGFloat = sideHidden ? 0 : 212
+    let left: CGFloat = sideHidden ? 0 : min(max(170, savedSidebarWidth), max(170, w - 480))
     let height: CGFloat = statusHidden ? 0 : 24
-    let y = h - height - (bottomHidden ? 28 : min(220, h * 0.28))
+    let outputHeight = min(max(100, savedOutputHeight), max(100, h - top - 180))
+    let y = h - height - (bottomHidden ? 28 : outputHeight)
     bar.isHidden = barsHidden
     bar.frame = NSRect(x: 0, y: 0, width: w, height: 84)
     side.isHidden = sideHidden
-    side.frame = NSRect(x: 0, y: top, width: 209, height: y - top - 3)
-    sideScroll.frame = NSRect(x: 0, y: 27, width: 209, height: side.bounds.height - 27)
+    side.frame = NSRect(x: 0, y: top, width: max(0, left - 3), height: y - top - 3)
+    sideScroll.frame = NSRect(x: 0, y: 27, width: side.bounds.width, height: side.bounds.height - 27)
+    sideList.frame.size.width = max(201, sideScroll.contentSize.width)
+    for button in sideList.subviews.compactMap({ $0 as? NSButton }) {
+      button.frame.size.width = max(80, sideList.bounds.width - 5)
+    }
+    sideSplitter.isHidden = sideHidden
+    sideSplitter.frame = NSRect(x: left - 2, y: top, width: 5, height: max(0, y - top - 3))
     welcome.frame = NSRect(x: left, y: top, width: w - left, height: y - top - 3)
     tabsBar.isHidden = selected == nil
     tabsBar.frame = NSRect(x: left, y: top, width: w - left, height: 27)
@@ -172,6 +222,8 @@ class IDE: NSObject, NSApplicationDelegate, NSWindowDelegate {
       other.text.minSize = other.scroll.contentSize
     }
     bottom.frame = NSRect(x: 0, y: y, width: w, height: 28)
+    bottomSplitter.isHidden = bottomHidden
+    bottomSplitter.frame = NSRect(x: 0, y: y - 2, width: w, height: 5)
     let showInput = !bottomHidden && ["Console", "Debug"].contains(channel)
     input.isHidden = !showInput
     input.frame = NSRect(x: 3, y: h - height - 26, width: w - 6, height: 24)
@@ -264,7 +316,7 @@ class IDE: NSObject, NSApplicationDelegate, NSWindowDelegate {
     sideList.subviews.forEach { $0.removeFromSuperview() }
     var y: CGFloat = 0
     func row(_ label: String, _ action: String) {
-      let b = button(sideList, label, action, 4, y, 196)
+      let b = button(sideList, label, action, 4, y, max(80, sideList.bounds.width - 5))
       if action.hasPrefix("unit:") {
         b.menu = context(
           ["UnitOpen", "UnitClose", "UnitHeader", "UnitRename", "UnitFolder", "UnitRemove"],
@@ -380,6 +432,23 @@ class IDE: NSObject, NSApplicationDelegate, NSWindowDelegate {
           attributes: [.font: output.font ?? NSFont.systemFont(ofSize: 13), .foregroundColor: ink]))
       output.scrollToEndOfDocument(nil)
     }
+  }
+  func splitterSmoke() throws {
+    let originalWidth = savedSidebarWidth
+    let originalHeight = savedOutputHeight
+    defaults.set(Double(originalWidth + 31), forKey: "sidebarWidth")
+    arrange()
+    guard abs(tabsBar.frame.minX - (originalWidth + 31)) < 1,
+      abs(sideSplitter.frame.minX - (originalWidth + 29)) < 1
+    else { throw Problem("Sidebar splitter layout") }
+    defaults.set(Double(originalHeight + 37), forKey: "outputHeight")
+    arrange()
+    guard abs((root.bounds.height - (statusHidden ? 0 : 24) - bottom.frame.minY) - (originalHeight + 37)) < 1
+    else { throw Problem("Output splitter layout") }
+    defaults.set(Double(originalWidth), forKey: "sidebarWidth")
+    defaults.set(Double(originalHeight), forKey: "outputHeight")
+    arrange()
+    print("PASS: draggable sidebar and output split layout")
   }
   @objc func jumpSymbol() {
     let i = functions.indexOfSelectedItem
