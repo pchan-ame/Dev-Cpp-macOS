@@ -33,7 +33,7 @@ extension Build {
     let driver =
       [
         "windres": "windres.exe", "gprof": "gprof.exe", "gdb": "gdb64.exe",
-        "/usr/bin/libtool": "ar.exe",
+        "/usr/bin/libtool": "ar.exe", "mingw32-make": "mingw32-make.exe",
       ][cmd.tool] ?? (cmd.tool.hasSuffix("++") ? "g++.exe" : "gcc.exe")
     var args = cmd.args.map { $0 == "-dynamiclib" ? "-shared" : $0 }
     if driver == "ar.exe" { args = ["rcs"] + Array(args.dropFirst(2)) }

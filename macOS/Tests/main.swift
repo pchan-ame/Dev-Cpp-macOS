@@ -104,6 +104,24 @@ func test() throws {
     try check(
       try run(Build.wine(Build.windowsPath(win.output.path), []), at: win.cache).trim
         == "answer=42", "Windows PE")
+    let winMakeRoot = fm.temporaryDirectory.appendingPathComponent(
+      "DevCppMake-\(UUID().uuidString)", isDirectory: true)
+    try fm.createDirectory(at: winMakeRoot, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: winMakeRoot) }
+    let winCustomMake = winMakeRoot.appendingPathComponent("custom-windows.mk")
+    try "all:\n\t@echo windows-custom-make-ok\n"
+      .write(to: winCustomMake, atomically: true, encoding: .utf8)
+    var windowsMakeProject = DevProject(
+      new: winMakeRoot.appendingPathComponent("custom.dev"), type: 1, cpp: true)
+    windowsMakeProject.set("UseCustomMakefile", "1")
+    windowsMakeProject.set("CustomMakefile", winCustomMake.lastPathComponent)
+    let windowsMakeBuild = try Build(
+      file: winMakeRoot.appendingPathComponent("main.cpp"), project: windowsMakeProject,
+      windows: true)
+    try windowsMakeBuild.prepare()
+    let windowsMakeResult = try run(windowsMakeBuild.commands[0], at: winMakeRoot)
+    try check(windowsMakeResult.contains("windows-custom-make-ok"), windowsMakeResult)
+    print("PASS: Windows custom Makefile through TDM MinGW make")
     let report = try run(win.gprof, at: win.cache)
     try check(report.contains("Flat profile"), report)
     let debug = try run(win.debugger([:], batch: ["bt", "continue"]), at: win.cache)
@@ -173,6 +191,11 @@ func test() throws {
   try unitBuild.prepare(clean: true)
   for command in unitBuild.commands { _ = try run(command, at: dir) }
   try check(try run(Command(unitBuild.output.path, []), at: dir).trim == "answer=42", "Custom unit build")
+  try unitBuild.prepare(clean: true)
+  try check(
+    !fm.fileExists(atPath: unitBuild.output.path)
+      && !fm.fileExists(atPath: unitObject),
+    "Clean configured output and objects")
   print("PASS: per-unit custom build command")
   let dsp = #"""
     # TARGTYPE "Win32 (x86) Console Application" 0x0103
@@ -202,10 +225,15 @@ func test() throws {
   print("PASS: .dsp and .vcxproj import, build and execution")
   let cbRoot = dir.appendingPathComponent("CodeBlocks", isDirectory: true)
   let cbMain = cbRoot.appendingPathComponent("src/main.cpp")
+  let cbHeader = cbRoot.appendingPathComponent("include dir/value header.h")
   try fm.createDirectory(at: cbMain.deletingLastPathComponent(), withIntermediateDirectories: true)
+  try fm.createDirectory(at: cbHeader.deletingLastPathComponent(), withIntermediateDirectories: true)
+  try "#ifndef GLOBAL\n#error missing project-level compiler flags\n#endif\n#define CB_VALUE VALUE\n"
+    .write(to: cbHeader, atomically: true, encoding: .utf8)
   try """
   #include <stdio.h>
-  int main() { printf("cb=%d\\n", VALUE); return 0; }
+  #include "value header.h"
+  int main() { printf("cb=%d\\n", CB_VALUE); return 0; }
   """.write(to: cbMain, atomically: true, encoding: .utf8)
   let cb = cbRoot.appendingPathComponent("sample.cbp")
   try #"""
@@ -217,10 +245,14 @@ func test() throws {
         <Target title="Debug">
           <Option output="bin/Debug/imported" type="1" />
           <Compiler><Add option="-DVALUE=41" /></Compiler>
-          <Unit filename="src/main.cpp"><Option compile="1" link="1" virtualFolder="Sources|C++" weight="10" /></Unit>
         </Target>
-        <Target title="Release"><Option output="bin/Release/imported" type="1" /></Target>
+        <Target title="Release"><Option output="bin/Release/imported" type="1" />
+          <Compiler><Add option="-DVALUE=17" /></Compiler>
+        </Target>
       </Build>
+      <Compiler><Add option="-DGLOBAL=1" /><Add directory="include dir" /></Compiler>
+      <Unit filename="src/main.cpp"><Option compilerVar="CPP" virtualFolder="Sources|C++" weight="10" /></Unit>
+      <Unit filename="include dir/value header.h"><Option compilerVar="CPP" virtualFolder="Headers" /></Unit>
     </Project>
   </CodeBlocks_project_file>
   """#.write(to: cb, atomically: true, encoding: .utf8)
@@ -230,12 +262,23 @@ func test() throws {
     cbRoot.appendingPathComponent("imported.dev"), configuration: "Debug")
   try check(cbImported.name == "Imported CB", "Code::Blocks project title")
   try check(cbImported.get("Folder", "Unit1") == "Sources/C++", "Code::Blocks virtual folder")
+  try check(try cbImported.units.count == 2, "Code::Blocks project-level units")
+  try check(try !cbImported.units[1].compile && !cbImported.units[1].link, "Code::Blocks header default")
+  try check(cbImported.get("Includes").contains("include dir"), "Code::Blocks project include path")
   let cbPlan = try Build(file: cbMain, project: cbImported)
   try cbPlan.prepare(clean: true)
   for command in cbPlan.commands { _ = try run(command, at: cbRoot) }
   try check(
     try run(Command(cbPlan.output.path, []), at: cbRoot).trim == "cb=41",
     "Code::Blocks import build")
+  let cbRelease = try cbIncoming.convert(
+    cbRoot.appendingPathComponent("release.dev"), configuration: "Release")
+  let releasePlan = try Build(file: cbMain, project: cbRelease)
+  try releasePlan.prepare(clean: true)
+  for command in releasePlan.commands { _ = try run(command, at: cbRoot) }
+  try check(
+    try run(Command(releasePlan.output.path, []), at: cbRoot).trim == "cb=17",
+    "Code::Blocks target-specific options")
   print("PASS: Code::Blocks target, units, folders and build")
   let duplicate = try project.copy(to: dir.appendingPathComponent("lib dir/copy.dev"))
   var independent = try DevProject(duplicate.url)

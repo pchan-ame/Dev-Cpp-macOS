@@ -22,6 +22,7 @@ extension IDE {
       print("PASS: welcome, create, close")
       try open(url)
       guard let tab = selected, tab.url != nil else { throw Problem("No editor") }
+      try projectOptionsSmoke()
       guard NSApp.mainMenu?.items[1].title == local("File"), !local("Compile").isEmpty else {
         throw Problem("Menu resources")
       }

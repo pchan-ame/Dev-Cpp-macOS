@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import AppKit
+import UniformTypeIdentifiers
 
 let supported = Set(
   """
@@ -228,7 +229,7 @@ extension IDE {
       case "ImportCodeBlocks":
         let panel = NSOpenPanel()
         panel.title = "Code::Blocks project (.cbp)"
-        panel.allowedFileTypes = ["cbp"]
+        panel.allowedContentTypes = [UTType(filenameExtension: "cbp") ?? .data]
         guard panel.runModal() == .OK, let file = panel.url else { return }
         let incoming = try CodeBlocksProject(file)
         var choice = incoming.configurations.first ?? ""

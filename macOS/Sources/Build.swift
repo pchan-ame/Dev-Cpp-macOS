@@ -31,6 +31,7 @@ struct Build {
   var commands: [Command] = []
   var parameters: [String] = []
   var warnings = [String]()
+  private var objectFiles = [URL]()
   private var unitMakefiles = [URL: String]()
   init(
     file: URL, project: DevProject? = nil, debug: Bool = true, syntax: Bool = false,
@@ -91,6 +92,7 @@ struct Build {
     var shared = try flags.arguments()
     var ld = [String]()
     var objects = [String]()
+    var plannedObjects = [URL]()
     if let p = project {
       sources = try p.units.sorted { $0.priority < $1.priority }
       parameters = try p.get("CommandLine").arguments()
@@ -112,7 +114,10 @@ struct Build {
       }
     }
     if let custom {
-      commands = [Command("/usr/bin/make", ["-f", custom.path])]
+      commands = [
+        Command(windows ? "mingw32-make" : "/usr/bin/make", ["-f", custom.path])
+      ]
+      objectFiles = plannedObjects
       return
     }
     if profile {
@@ -125,6 +130,7 @@ struct Build {
       if u.file.pathExtension.lowercased() == "rc" {
         guard windows else { throw Problem("Select TDM-GCC for Win32 .rc files.") }
         let obj = objectRoot.appendingPathComponent("unit\(i).o").path
+        plannedObjects.append(URL(fileURLWithPath: obj))
         var args = ["-I", u.file.deletingLastPathComponent().path]
         if let p = project {
           for path in try p.get("ResourceIncludes").arguments(list: true) {
@@ -138,6 +144,7 @@ struct Build {
       guard ["c", "cc", "cpp", "cxx", "c++", "m", "mm"].contains(u.file.pathExtension.lowercased())
       else { throw Problem("Unsupported source: \(u.file.lastPathComponent)") }
       let obj = objectRoot.appendingPathComponent("unit\(i).o").path
+      plannedObjects.append(URL(fileURLWithPath: obj))
       let language = ["m", "mm"].contains(u.file.pathExtension) ? [] : ["-x", u.cpp ? "c++" : "c"]
       var args = shared + language
       if u.cpp { args.append("-std=c++17") }
@@ -182,6 +189,7 @@ struct Build {
       commands.append(Command(u.cpp ? "/usr/bin/clang++" : "/usr/bin/clang", args))
       if u.link { objects.append(obj) }
     }
+    objectFiles = plannedObjects
     guard !commands.isEmpty else { throw Problem("No compilable sources") }
     if syntax { return }
     guard !objects.isEmpty else { throw Problem("No units enabled for linking") }
@@ -216,6 +224,12 @@ struct Build {
       try content.write(to: file, atomically: true, encoding: .utf8)
     }
     if clean {
+      if fm.fileExists(atPath: output.path) {
+        try fm.removeItem(at: output)
+      }
+      for file in objectFiles where fm.fileExists(atPath: file.path) {
+        try fm.removeItem(at: file)
+      }
       for f in try fm.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)
       where f.lastPathComponent == output.lastPathComponent
         || f.lastPathComponent.range(of: #"^unit[0-9]+\.o$"#, options: .regularExpression) != nil

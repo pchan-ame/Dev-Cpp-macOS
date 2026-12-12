@@ -27,6 +27,12 @@ struct CodeBlocksProject {
     try node.nodes(forXPath: ".//*[local-name()='\(name)']").compactMap { $0 as? XMLElement }
   }
 
+  private func direct(_ node: XMLNode?, _ name: String) -> [XMLElement] {
+    node?.children?.compactMap { $0 as? XMLElement }.filter {
+      ($0.localName ?? $0.name) == name
+    } ?? []
+  }
+
   private func first(_ node: XMLNode, _ name: String) throws -> XMLElement? {
     try elements(node, name).first
   }
@@ -94,21 +100,21 @@ struct CodeBlocksProject {
     let selected = try target(named: configuration)
     let projectNode =
       try xml.nodes(forXPath: "//*[local-name()='Project']").compactMap { $0 as? XMLElement }.first
-    let projectOption = try projectNode.flatMap { try first($0, "Option") }
+    let projectOption = direct(projectNode, "Option").first
     let title = text(projectOption, "title") ?? destination.deletingPathExtension().lastPathComponent
 
     var compiler = [String]()
     var cppCompiler = [String]()
     var linker = [String]()
     var includes = [String]()
-    let compilerNodes = try elements(selected, "Compiler")
+    let compilerNodes = direct(selected, "Compiler")
     for node in compilerNodes {
       let values = try options(node)
       compiler += values
       cppCompiler += values
       includes += try directories(node).map { try resolve($0).path }
     }
-    let linkerNodes = try elements(selected, "Linker")
+    let linkerNodes = direct(selected, "Linker")
     for node in linkerNodes {
       linker += try options(node)
       linker += try directories(node).map { "-L" + (try resolve($0).path) }
@@ -116,13 +122,13 @@ struct CodeBlocksProject {
     }
     // Project-level compiler entries are inherited by targets in Code::Blocks.
     if let projectNode {
-      for node in try elements(projectNode, "Compiler") {
+      for node in direct(projectNode, "Compiler") {
         let values = try options(node)
         compiler += values
         cppCompiler += values
         includes += try directories(node).map { try resolve($0).path }
       }
-      for node in try elements(projectNode, "Linker") {
+      for node in direct(projectNode, "Linker") {
         linker += try options(node)
         linker += try directories(node).map { "-L" + (try resolve($0).path) }
         linker += try libraries(node).map { $0.hasPrefix("-l") ? $0 : "-l\($0)" }
@@ -137,14 +143,22 @@ struct CodeBlocksProject {
     linker = unique(linker)
     includes = unique(includes)
 
+    let projectUnits = direct(projectNode, "Unit")
+    let targetUnits = direct(selected, "Unit")
+    let inputUnits = projectUnits.isEmpty ? targetUnits : projectUnits
     var units = [(url: URL, cpp: Bool, compile: Bool, link: Bool, folder: String, priority: Int)]()
-    for unit in try elements(selected, "Unit") {
+    for unit in inputUnits {
       guard let raw = text(unit, "filename") else { continue }
       let file = try resolve(raw)
-      let option = try first(unit, "Option")
+      let options = direct(unit, "Option")
+      let option = options.first(where: { text($0, "target") == configuration })
+        ?? options.first(where: { text($0, "target") == nil })
+      if !options.isEmpty, option == nil { continue }
       let ext = file.pathExtension.lowercased()
-      let compile = text(option, "compile").map { $0 != "0" } ?? true
-      let link = text(option, "link").map { $0 != "0" } ?? true
+      let sourceExtensions = ["c", "cc", "cpp", "cxx", "c++", "m", "mm", "rc"]
+      let defaultCompile = sourceExtensions.contains(ext)
+      let compile = text(option, "compile").map { $0 != "0" } ?? defaultCompile
+      let link = text(option, "link").map { $0 != "0" } ?? defaultCompile
       let compileAs = text(option, "compileAs")?.lowercased()
       let cpp =
         compileAs == "c"
@@ -163,7 +177,7 @@ struct CodeBlocksProject {
     guard !units.isEmpty else { throw Problem("No Code::Blocks source units found") }
 
     func targetOption(_ key: String) -> String? {
-      (try? first(selected, "Option")).flatMap { text($0, key) }
+      direct(selected, "Option").first.flatMap { text($0, key) }
     }
     let type: Int
     switch (targetOption("type") ?? "").lowercased() {

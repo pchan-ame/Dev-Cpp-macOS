@@ -322,7 +322,7 @@ private final class ProjectOptionsPanel: NSObject, NSWindowDelegate {
       "BuildCmd", buildCommand.string.replacingOccurrences(of: "\n", with: "<CRTAB>"), section)
   }
 
-  @objc private func confirm() {
+  func applyChanges() {
     saveUnit()
     project.set("Name", nameField.stringValue)
     project.set("Type", String(typePopup.indexOfSelectedItem))
@@ -353,16 +353,43 @@ private final class ProjectOptionsPanel: NSObject, NSWindowDelegate {
     project.set("ProductName", productName.stringValue, "VersionInfo")
     project.set("SyncProduct", syncProduct.state == .on ? "1" : "0", "VersionInfo")
     accepted = true
+  }
+
+  @objc func confirm() {
+    applyChanges()
     NSApp.stopModal(withCode: .OK)
   }
 
-  @objc private func cancel() {
+  @objc func cancel() {
     accepted = false
     NSApp.abortModal()
   }
 }
 
 extension IDE {
+  func projectOptionsSmoke() throws {
+    guard testing, let project else { return }
+    let originalName = project.get("Name", "Project", project.name)
+    let cancelled = try ProjectOptionsPanel(project: project)
+    guard cancelled.tabs.numberOfTabViewItems == 7, !cancelled.units.isEmpty else {
+      throw Problem("Project Options tabs or unit list")
+    }
+    cancelled.nameField.stringValue = "Cancelled edit"
+    guard cancelled.project.get("Name", "Project", cancelled.project.name) == originalName,
+      project.get("Name", "Project", project.name) == originalName
+    else {
+      throw Problem("Project Options Cancel changed project data")
+    }
+
+    let accepted = try ProjectOptionsPanel(project: project)
+    accepted.nameField.stringValue = "Accepted options test"
+    accepted.applyChanges()
+    guard accepted.accepted, accepted.project.get("Name") == "Accepted options test" else {
+      throw Problem("Project Options OK did not return edits")
+    }
+    print("PASS: Project Options tabs, deferred edits and OK serialization")
+  }
+
   func editProjectOptions(_ project: inout DevProject) throws -> Bool {
     guard !testing else { return false }
     let panel = try ProjectOptionsPanel(project: project)
