@@ -24,7 +24,7 @@
 
 ## 构建及验证
 
-解压 Source & Licenses/DevCpp-source.zip 后进入 DevCpp 目录，需 Command Line Tools、Python 3。执行 `make -C macOS`、`make -C macOS test`、`make -C macOS smoke`；`make -C macOS verify` 创建并验证 DMG（需要图形登录会话）。测试在临时目录中编译真实的 C/C++，检查返回值、错误行号、符号、编码、LLDB 断点与变量。窗口冒烟工程也运行于系统临时目录，截图保存在 macOS/build/smoke-artifacts，以免测试的子程序访问受 macOS 保护的桌面文件夹。打包脚本从 Git 标签对应提交提取完整上游源码，再加入 macOS/，从解压目录重建则直接读取源文件树。
+解压 Source & Licenses/DevCpp-source.zip 后进入 DevCpp 目录，需 Command Line Tools、Python 3。执行 `make -C macOS`、`make -C macOS test`、`make -C macOS smoke`；`make -C macOS verify` 创建并验证 DMG（需要图形登录会话），在可用时还会通过 Rosetta 2 冒烟测试 x86_64 slice。测试在临时目录中编译真实的 C/C++，检查返回值、错误行号、符号、编码、LLDB 断点与变量。窗口冒烟工程也运行于系统临时目录，截图保存在 macOS/build/smoke-artifacts，以免测试的子程序访问受 macOS 保护的桌面文件夹。打包脚本从 Git 标签对应提交提取完整上游源码，再加入 macOS/，从解压目录重建则直接读取源文件树。
 
 ## 功能差异与替代方案
 
@@ -42,7 +42,7 @@
 - 已在 Apple 芯片 Mac 上通过 `make -C macOS test`：UTF-8/UTF-16/GB18030/Windows-1252 样本、拒绝有损保存、上游 TestProject 语法检查、路径含空格和中文的混合 C/C++ 工程、Makefile、静态库与动态库导出、Clang 错误行号、LLDB 断点/变量/单步/继续，以及 `/usr/bin/sample` 原生采样报告。
 - 本机可选工具链已通过 TDM-GCC 的 Windows Makefile、PE 执行、GDB main 断点和回溯、GPROF 文本报告；原生 `/usr/bin/sample` 采样报告也由自动测试验证。16 个内置模板均以 C++ 模式实例化，抽测 DLL、std::thread、WinAnim 构建并核对位图资源。其余模板未全部执行。上游 StdThread 示例的返回类型、线程 ID 输出及内存释放在生成时调整，原始模板保留。自定义模板保存于 ~/Library/Application Support/DevCpp63/Templates。
 - `make -C macOS packages` 检查测试 DevPak 的递归映射、许可证、缺失文件、卸载与越界路径；另测 .dsp 和 .vcxproj 转换后编译运行，虚拟文件夹及另存工程。`make -C macOS insight` 验证 clangd 对未保存代码的成员补全、声明、定义与类型提示。`make -C macOS smoke` 在中文窗口验证欢迎页、新建与关闭、继承字段、分栏、折叠、编辑、切换标签、设置断点、点击工具栏，编译运行 Hello World，调用 LLDB 并继续到退出，再编译独立的 C 程序测试 TTY、输入、终端尺寸、ANSI 色彩，执行 Profile 动作并生成 sample 报告，并通过系统 ncurses 测试备用屏幕和方向键。GDB 和 GPROF 测试调用相同的工具链命令，未逐个验证所有 GUI 按钮。
-- `Actions.tsv` 从原版 main.dfm 和原生菜单路由产生。151 项中 146 项有原生命令映射，另外 5 项为 3 个未绑定的类浏览器文件夹动作、隐藏的 Donate 和默认禁用的 RunTests。映射表仅记录有无对应命令入口，不说明界面、全部选项或行为等价。尚未完成在真实 Windows 环境逐个功能、截图比对及 Intel 实机验证。
+- `Actions.tsv` 从原版 main.dfm 和原生菜单路由产生。151 项中 146 项有原生命令映射，另外 5 项为 3 个未绑定的类浏览器文件夹动作、隐藏的 Donate 和默认禁用的 RunTests。映射表仅记录有无对应命令入口，不说明界面、全部选项或行为等价。尚未完成在真实 Windows 环境逐个功能及截图比对。Universal Binary 的 arm64 和 x86_64 slice 已分别在本机原生与 Rosetta 2 下完成 GUI 冒烟，尚未在实体 Intel Mac 上测试。
 
 ## 2026-12-13 检查点
 

@@ -24,4 +24,8 @@ with ZipFile(sys.argv[1]) as z:
 print('PASS: source, icon, original notices and licenses')
 PY
 bash Tests/smoke.sh "$app"
+if arch -x86_64 /usr/bin/true >/dev/null 2>&1; then
+  echo "Running x86_64 smoke through the available translation/runtime layer"
+  DEVCPP_TEST_ARCH=x86_64 bash Tests/smoke.sh "$app"
+fi
 shasum -a 256 "$dmg"
