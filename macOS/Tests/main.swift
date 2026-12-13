@@ -345,6 +345,38 @@ func test() throws {
     log.contains("n = 42") && log.contains("answer=42") && log.contains("stop reason = breakpoint"),
     log)
   print("PASS: LLDB break, variable, next, continue")
+  // Native macOS profiling uses /usr/bin/sample because GNU gprof is a
+  // Windows/TDM-GCC tool. Exercise the same long-running process and report
+  // path that the GUI Profile action uses.
+  let profileSource = dir.appendingPathComponent("profile_target.c")
+  try "#include <unistd.h>\nint main(void){ for(;;) sleep(1); }\n".write(
+    to: profileSource, atomically: true, encoding: .utf8)
+  let profileBinary = dir.appendingPathComponent("profile-target")
+  _ = try run(
+    Command("/usr/bin/clang", ["-g", "-O0", profileSource.path, "-o", profileBinary.path]), at: dir)
+  let target = Process()
+  target.executableURL = URL(fileURLWithPath: profileBinary.path)
+  target.currentDirectoryURL = dir
+  try target.run()
+  defer {
+    if target.isRunning { target.terminate() }
+    target.waitUntilExit()
+  }
+  let sampler = Process()
+  sampler.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+  sampler.currentDirectoryURL = dir
+  let sampleReport = dir.appendingPathComponent("sample.txt")
+  sampler.arguments = [
+    String(target.processIdentifier), "1", "1", "-mayDie", "-fullPaths", "-file", sampleReport.path,
+  ]
+  try sampler.run()
+  sampler.waitUntilExit()
+  try check(
+    sampler.terminationStatus == 0 && fm.fileExists(atPath: sampleReport.path),
+    "Native sample profiler did not produce a report")
+  let report = try String(contentsOf: sampleReport, encoding: .utf8)
+  try check(report.contains("Analysis of sampling") && report.contains("profile-target"), report)
+  print("PASS: native macOS sample profiler")
   try build.prepare(clean: true)
   try build.makefile.write(
     to: dir.appendingPathComponent("Makefile"), atomically: true, encoding: .utf8)

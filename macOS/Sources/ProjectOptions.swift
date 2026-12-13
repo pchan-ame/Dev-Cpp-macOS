@@ -208,7 +208,7 @@ private final class ProjectOptionsPanel: NSObject, NSWindowDelegate {
     field(customMakefile, makefile, 160, 388, 565)
     label("Include these files (one per line):", makefile, 16, 350, 300)
     textView(makeIncludesView, makefile, 16, 80, 700, 255)
-    label("A custom Makefile is executed with /usr/bin/make on macOS.", makefile, 16, 40, 620)
+    label("A custom Makefile is executed with the configured native Make tool on macOS.", makefile, 16, 40, 620)
 
     let version = tab("Version info")
     checkbox(versionCheck, version, 16, 445)

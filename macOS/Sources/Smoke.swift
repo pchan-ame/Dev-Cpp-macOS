@@ -290,8 +290,8 @@ extension IDE {
   }
 
   func smokeDone(_ status: Int32) {
-    if testPhase >= 5 {
-      guard testPhase == 6, status == 0, !consoleTerminal.alternate,
+    if testPhase == 6 {
+      guard status == 0, !consoleTerminal.alternate,
         output.string.contains("primary-before"), output.string.contains("primary-after"),
         !output.string.contains("TUI ready")
       else {
@@ -299,8 +299,38 @@ extension IDE {
         exit(1)
       }
       print("PASS: ncurses alternate screen, immediate KEY_UP and primary screen restoration")
+      testPhase = 7
+      attempt {
+        guard let sourceRoot = selected?.url?.deletingLastPathComponent(), closeAll() else {
+          throw Problem("Cannot open profiling fixture")
+        }
+        let source = sourceRoot.appendingPathComponent("DevCppProfile.c")
+        try "#include <unistd.h>\nint main(void){ for(;;) sleep(1); }\n".write(
+          to: source, atomically: true, encoding: .utf8)
+        var fixture = DevProject(
+          new: sourceRoot.appendingPathComponent("DevCppProfile.dev"), type: 1, cpp: false)
+        try fixture.add(source)
+        try fixture.save()
+        try open(fixture.url)
+        performAction("Profile")
+      }
+      return
+    }
+    if testPhase == 7 {
+      let report = lastBuild.map { $0.sampleData }
+      guard let report, FileManager.default.fileExists(atPath: report.path),
+        (logs["Debug"] ?? "").contains("Analysis of sampling")
+      else {
+        print("FAIL: native macOS profile", logs)
+        exit(1)
+      }
+      print("PASS: native macOS sample profile action")
       NSApp.terminate(nil)
       return
+    }
+    if testPhase >= 5 {
+      print("FAIL: unexpected console test phase")
+      exit(1)
     }
     if status != 0 || logs["Console"]?.contains("Hello world!") != true {
       print(logs)

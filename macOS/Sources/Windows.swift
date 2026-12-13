@@ -80,5 +80,6 @@ extension Build {
     return Self.windowsCommand(Command("gdb", args + ["--args", output.path] + parameters))
   }
   var profileData: URL { cache.appendingPathComponent("gmon.out") }
+  var sampleData: URL { cache.appendingPathComponent("sample.txt") }
   var gprof: Command { Self.windowsCommand(Command("gprof", [output.path, profileData.path])) }
 }

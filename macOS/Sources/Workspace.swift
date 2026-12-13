@@ -89,6 +89,7 @@ class IDE: NSObject, NSApplicationDelegate, NSWindowDelegate {
   var channels = ["Compiler", "Resources", "Compile Log", "Debug", "Find Results", "Console"]
   var sideHidden = false, bottomHidden = false, statusHidden = false, barsHidden = false
   var runner: Job?, lastBuild: Build?, runArguments: String?, monitor: Any?, autoSaveTimer: Timer?
+  var sampleProcess: Process?
   let consoleTerminal = AnsiTerminal()
   var debugMode = false, watches = [String]()
   var classFolderField: NSTextField?
@@ -182,6 +183,8 @@ class IDE: NSObject, NSApplicationDelegate, NSWindowDelegate {
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     if !closeAll() { return .terminateCancel }
+    sampleProcess?.terminate()
+    sampleProcess = nil
     runner?.stop()
     return .terminateNow
   }

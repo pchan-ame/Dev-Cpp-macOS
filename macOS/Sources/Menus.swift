@@ -311,7 +311,10 @@ extension IDE {
       case "NextIns":
         try debugCommand(lastBuild?.windows == true ? "nexti" : "thread step-inst-over")
       case "StepIns": try debugCommand(lastBuild?.windows == true ? "stepi" : "thread step-inst")
-      case "StopExecute", "AbortCompilation": runner?.stop()
+      case "StopExecute", "AbortCompilation":
+        sampleProcess?.terminate()
+        sampleProcess = nil
+        runner?.stop()
       case "ExecParams":
         if let s = prompt("Parameters", runArguments ?? project?.get("CommandLine") ?? "") {
           runArguments = s
@@ -332,13 +335,10 @@ extension IDE {
           if debugMode { try debugCommand("frame variable " + w) }
         }
       case "Make", "Shell", "FormatCurrentFile": try external(key)
-      case "FormatOptions", "CompOptions":
-        let k = key == "CompOptions" ? "flags" : "style"
-        if let s = prompt(
-          k == "flags" ? "Clang options" : "AStyle options",
-          defaults.string(forKey: k) ?? (k == "flags" ? "" : "--style=java"))
-        {
-          defaults.set(s, forKey: k)
+      case "CompOptions": compilerOptions()
+      case "FormatOptions":
+        if let s = prompt("AStyle options", defaults.string(forKey: "style") ?? "--style=java") {
+          defaults.set(s, forKey: "style")
         }
       case "EditorOptions": editorOptions()
       case "PackageManager", "PackageCheck": try packageManager(key == "PackageCheck")

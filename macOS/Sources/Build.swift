@@ -2,6 +2,20 @@
 // macOS counterpart of Compiler.pas, (c) 2004 Bloodshed Software.
 import Foundation
 
+enum NativeTools {
+  static func value(_ key: String, _ fallback: String) -> String {
+    let value = UserDefaults.standard.string(forKey: key)?.trim ?? ""
+    return value.isEmpty ? fallback : value
+  }
+  static var cCompiler: String { value("nativeCCompiler", "/usr/bin/clang") }
+  static var cppCompiler: String { value("nativeCppCompiler", "/usr/bin/clang++") }
+  static var linker: String { value("nativeLinker", "") }
+  static var make: String { value("nativeMake", "/usr/bin/make") }
+  static var debugger: String { value("nativeDebugger", "/usr/bin/lldb") }
+  static var profiler: String { value("nativeProfiler", "/usr/bin/sample") }
+  static var clangd: String { value("nativeClangd", "/usr/bin/clangd") }
+}
+
 struct Command {
   let tool: String
   let args: [String]
@@ -117,15 +131,25 @@ struct Build {
     }
     if let custom {
       commands = [
-        Command(windows ? "mingw32-make" : "/usr/bin/make", ["-f", custom.path])
+        Command(windows ? "mingw32-make" : NativeTools.make, ["-f", custom.path])
       ]
       objectFiles = plannedObjects
       return
     }
     if profile {
-      guard windows && kind == 1 else { throw Problem("GPROF requires a TDM-GCC console target.") }
-      shared.append("-pg")
-      ld.append("-pg")
+      if windows {
+        guard kind == 1 else { throw Problem("GPROF requires a TDM-GCC console target.") }
+        shared.append("-pg")
+        ld.append("-pg")
+      } else {
+        // macOS does not ship GNU gprof. Keep debug symbols in the native
+        // executable and let Runner use the configured macOS profiler while it is running.
+        // The report is presented in the same Debug pane as the Windows
+        // gprof report, so the Profile action remains useful on both hosts.
+        guard kind == 1 else {
+          throw Problem("macOS profiling requires a console executable.")
+        }
+      }
     }
     if windows, let project {
       let iconValue = project.get("Icon").trim
@@ -225,8 +249,8 @@ struct Build {
         let cFlags = shared + ["-x", "c"] + (try (project?.get("Compiler") ?? "").arguments())
         let recipe = """
         .PHONY: all
-        CPP := '/usr/bin/clang++'
-        CC := '/usr/bin/clang'
+        CPP := '\(NativeTools.cppCompiler)'
+        CC := '\(NativeTools.cCompiler)'
         BIN := \(makePath(output.path))
         OBJ := \(makePath(obj))
         INPUT := \(makePath(u.file.path))
@@ -239,12 +263,12 @@ struct Build {
         \(u.buildCommand.split(separator: "\n", omittingEmptySubsequences: false).map { "\t" + $0 }.joined(separator: "\n"))
         """
         unitMakefiles[recipeURL] = recipe
-        commands.append(Command("/usr/bin/make", ["-f", recipeURL.path]))
+        commands.append(Command(NativeTools.make, ["-f", recipeURL.path]))
         if u.link { objects.append(obj) }
         continue
       }
       args += syntax ? ["-fsyntax-only", u.file.path] : ["-c", u.file.path, "-o", obj]
-      commands.append(Command(u.cpp ? "/usr/bin/clang++" : "/usr/bin/clang", args))
+      commands.append(Command(u.cpp ? NativeTools.cppCompiler : NativeTools.cCompiler, args))
       if u.link { objects.append(obj) }
     }
     objectFiles = plannedObjects
@@ -258,7 +282,9 @@ struct Build {
       if kind == 3 { ld += ["-dynamiclib"] }
       commands.append(
         Command(
-          sources.contains(where: { $0.cpp }) ? "/usr/bin/clang++" : "/usr/bin/clang",
+          NativeTools.linker.isEmpty
+            ? (sources.contains(where: { $0.cpp }) ? NativeTools.cppCompiler : NativeTools.cCompiler)
+            : NativeTools.linker,
           objects + ld + ["-o", output.path]))
     }
   }
@@ -324,6 +350,6 @@ struct Build {
     if stops.values.allSatisfy({ $0.isEmpty }) { args += ["-o", "breakpoint set --name main"] }
     args += ["-o", "run"]
     for action in batch { args += ["-o", action] }
-    return Command("/usr/bin/lldb", args + ["--", output.path] + parameters)
+    return Command(NativeTools.debugger, args + ["--", output.path] + parameters)
   }
 }

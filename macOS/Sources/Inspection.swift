@@ -64,7 +64,7 @@ extension IDE {
       pid != getpid()
     else { return }
     let dir = project?.root ?? FileManager.default.homeDirectoryForCurrentUser
-    let cmd = Command("/usr/bin/lldb", ["--no-lldbinit", "--attach-pid", String(pid)])
+    let cmd = Command(NativeTools.debugger, ["--no-lldbinit", "--attach-pid", String(pid)])
     lastBuild = nil
     logs["Debug"] = ""
     switchChannel("Debug")

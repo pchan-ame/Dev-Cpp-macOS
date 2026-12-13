@@ -60,8 +60,8 @@ final class LanguageServer {
     input = Pipe()
     output = Pipe()
     let p = Command(
-      "/usr/bin/xcrun",
-      ["clangd", "--background-index=false", "--enable-config=false", "--log=error"]
+      NativeTools.clangd,
+      ["--background-index=false", "--enable-config=false", "--log=error"]
     ).process(in: dir)
     p.standardInput = input
     p.standardOutput = output

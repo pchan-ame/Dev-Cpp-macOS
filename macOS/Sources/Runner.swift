@@ -282,6 +282,9 @@ extension IDE {
       if FileManager.default.fileExists(atPath: b.profileData.path) {
         try FileManager.default.removeItem(at: b.profileData)
       }
+      if FileManager.default.fileExists(atPath: b.sampleData.path) {
+        try FileManager.default.removeItem(at: b.sampleData)
+      }
       logs["Debug"] = ""
       switchChannel("Debug")
       return
@@ -350,6 +353,72 @@ extension IDE {
     }
   }
   func profile(_ b: Build) throws {
+    if !b.windows {
+      guard b.kind == 1 else { throw Problem("macOS profiling requires a console executable.") }
+      let report = b.sampleData
+      if FileManager.default.fileExists(atPath: report.path) {
+        try FileManager.default.removeItem(at: report)
+      }
+      resetConsole()
+      switchChannel("Console")
+      let program = Command(b.output.path, b.parameters)
+      try execute(program, dir: b.root, key: "Console") { status in
+        self.sampleProcess?.terminate()
+        self.sampleProcess = nil
+        self.debugMode = false
+        self.append("\nProcess exited with code \(status)\n", "Console")
+        if let text = try? String(contentsOf: report, encoding: .utf8), !text.trim.isEmpty {
+          self.logs["Debug"] = text
+          self.switchChannel("Debug")
+        } else {
+          self.logs["Debug"] =
+            "No sample report was produced. Keep the program running longer and try Profile again.\n"
+          self.switchChannel("Debug")
+        }
+        if self.testing { self.smokeDone(status) }
+      }
+      // Give the child a moment to publish its PID after Process.run(). A
+      // short-lived program may finish before sampling begins, which is
+      // reported clearly in the Debug pane instead of being mistaken for a
+      // successful profile.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+        guard let self, let job = self.runner, job.process.isRunning else { return }
+        let sampler = Process()
+        sampler.executableURL = URL(fileURLWithPath: NativeTools.profiler)
+        sampler.currentDirectoryURL = b.root
+        sampler.arguments = [
+          String(job.process.processIdentifier), "5", "1", "-mayDie", "-fullPaths", "-file",
+          report.path,
+        ]
+        do {
+          try sampler.run()
+          self.sampleProcess = sampler
+          DispatchQueue.global(qos: .utility).async {
+            sampler.waitUntilExit()
+            DispatchQueue.main.async {
+              if self.sampleProcess === sampler { self.sampleProcess = nil }
+              if sampler.terminationStatus == 0,
+                let text = try? String(contentsOf: report, encoding: .utf8), !text.trim.isEmpty
+              {
+                self.logs["Debug"] = text
+                if self.channel == "Debug" { self.output.string = text }
+              }
+              // A profile session is a bounded sampling run. Stop the target
+              // after the report is written so Profile returns to the IDE and
+              // does not leave an otherwise non-terminating console process
+              // attached to the workspace.
+              if sampler.terminationStatus == 0 { self.runner?.stop() }
+            }
+          }
+        } catch {
+          self.logs["Debug"] =
+            "Unable to start \(NativeTools.profiler): \(error.localizedDescription)\n"
+          self.switchChannel("Debug")
+        }
+      }
+      window.makeFirstResponder(input)
+      return
+    }
     if FileManager.default.fileExists(atPath: b.profileData.path) {
       try FileManager.default.removeItem(at: b.profileData)
     }
@@ -380,7 +449,7 @@ extension IDE {
       p.directoryURL = root
       guard p.runModal() == .OK, let path = p.url else { return }
       cmd = Command(
-        "/usr/bin/make", ["-C", path.deletingLastPathComponent().path, "-f", path.path])
+        NativeTools.make, ["-C", path.deletingLastPathComponent().path, "-f", path.path])
     } else if key == "FormatCurrentFile" {
       guard let t = selected else { return }
       guard
