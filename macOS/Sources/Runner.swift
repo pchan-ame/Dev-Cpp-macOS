@@ -151,7 +151,10 @@ final class Job {
 }
 
 extension IDE {
-  func execute(_ cmd: Command, dir: URL, key: String, finished: @escaping (Int32) -> Void) throws {
+  func execute(
+    _ cmd: Command, dir: URL, key: String,
+    finished: @escaping (Int32, TimeInterval) -> Void
+  ) throws {
     guard runner == nil else { throw Problem("Stop the current task first (F6).") }
     // LLDB/GDB use a machine-readable line protocol on stdin/stdout.  Keep
     // their channels as pipes; program and shell consoles get a real PTY.
@@ -163,6 +166,7 @@ extension IDE {
         if job?.immediateInput == true { job?.write(response) }
       }
     }
+    let startedAt = ProcessInfo.processInfo.systemUptime
     try job.start(
       { [weak self] s in
         guard let self else { return }
@@ -191,7 +195,7 @@ extension IDE {
         }
         self.runner = nil
         self.refresh(false)
-        finished(status)
+        finished(status, ProcessInfo.processInfo.systemUptime - startedAt)
       })
     runner = job
     refresh(false)
@@ -248,9 +252,13 @@ extension IDE {
       b.windows
       ? Build.wine(Build.windowsPath(b.output.path), b.parameters)
       : Command(b.output.path, b.parameters)
-    try execute(debug ? b.debugger(stops) : program, dir: b.root, key: key) { status in
+    try execute(debug ? b.debugger(stops) : program, dir: b.root, key: key) { status, elapsed in
       self.debugMode = false
-      self.append("\nProcess exited with code \(status)\n", key)
+      if debug {
+        self.append("\nProcess exited with code \(status)\n", key)
+      } else {
+        self.append(ConsoleRunSummary.text(elapsed: elapsed, returnValue: status), "Console")
+      }
       if self.testing { self.smokeDone(status) }
     }
     debugMode = debug
@@ -337,7 +345,7 @@ extension IDE {
       append(display + "\n", "Compile Log")
       let resource = cmd.args.contains(where: { $0.hasSuffix("windres.exe") })
       if resource { append(label + "\n", "Resources") }
-      try execute(cmd, dir: b.root, key: "Compile Log") { status in
+      try execute(cmd, dir: b.root, key: "Compile Log") { status, _ in
         if resource { self.append("windres exit: \(status)\n", "Resources") }
         if status == 0 {
           self.compile(b, action, index + 1)
@@ -362,7 +370,7 @@ extension IDE {
       resetConsole()
       switchChannel("Console")
       let program = Command(b.output.path, b.parameters)
-      try execute(program, dir: b.root, key: "Console") { status in
+      try execute(program, dir: b.root, key: "Console") { status, _ in
         self.sampleProcess?.terminate()
         self.sampleProcess = nil
         self.debugMode = false
@@ -426,13 +434,13 @@ extension IDE {
     switchChannel("Console")
     try execute(
       Build.wine(Build.windowsPath(b.output.path), b.parameters), dir: b.cache, key: "Console"
-    ) { status in
+    ) { status, _ in
       self.attempt {
         guard status == 0 else { throw Problem("Profiling target failed: \(status)") }
         self.logs["Debug"] = ""
         self.switchChannel("Debug")
-        try self.execute(b.gprof, dir: b.cache, key: "Debug") {
-          self.append("\nGPROF: \($0)\n", "Debug")
+        try self.execute(b.gprof, dir: b.cache, key: "Debug") { status, _ in
+          self.append("\nGPROF: \(status)\n", "Debug")
         }
       }
     }
@@ -473,7 +481,9 @@ extension IDE {
     }
     resetConsole()
     switchChannel("Console")
-    try execute(cmd, dir: root, key: "Console") { self.append("\nExit: \($0)\n", "Console") }
+    try execute(cmd, dir: root, key: "Console") { status, _ in
+      self.append("\nExit: \(status)\n", "Console")
+    }
     window.makeFirstResponder(input)
   }
 }

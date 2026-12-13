@@ -2,6 +2,12 @@
 import Foundation
 
 enum EditorPreferences {
+  struct NewlineInsertion {
+    let replacementRange: NSRange
+    let text: String
+    let cursorOffset: Int
+  }
+
   static func bool(_ key: String, default defaultValue: Bool, in defaults: UserDefaults = .standard)
     -> Bool
   {
@@ -53,10 +59,123 @@ enum EditorPreferences {
   ) -> String {
     guard autoIndent else { return "" }
     let prefix = String(line.prefix { $0 == " " || $0 == "\t" })
-    let last = line.trimmingCharacters(in: .whitespaces).last
-    let opensBlock = addIndent && (last == "{" || last == ":")
+    let last = lastCodeCharacter(in: line)
+    let opensBlock = addIndent && (last == "{" || (last == ":" && isLabel(line)))
     guard opensBlock else { return prefix }
-    return prefix + (useTabs ? "\t" : String(repeating: " ", count: min(max(tabWidth, 1), 16)))
+    return prefix + indentationUnit(useTabs: useTabs, tabWidth: tabWidth)
+  }
+
+  static func newlineInsertion(
+    before: String, after: String, autoIndent: Bool, addIndent: Bool, useTabs: Bool,
+    tabWidth: Int
+  ) -> NewlineInsertion {
+    let width = min(max(tabWidth, 1), 16)
+    let newline = before.ns.range(of: "\n", options: .backwards)
+    let lineStart = newline.location == NSNotFound ? 0 : NSMaxRange(newline)
+    let currentLine = before.ns.substring(from: lineStart)
+    let baseIndent = autoIndent
+      ? String(currentLine.prefix { $0 == " " || $0 == "\t" }) : ""
+    let insertionRange = NSRange(location: before.ns.length, length: 0)
+    let last = lastCodeCharacter(in: currentLine)
+    let next = after.first(where: { !$0.isWhitespace })
+    let unit = indentationUnit(useTabs: useTabs, tabWidth: width)
+    let innerIndent = autoIndent && addIndent && last == "{" ? baseIndent + unit : baseIndent
+
+    if last == "{", next == "}", autoIndent {
+      let text = "\n" + innerIndent + "\n" + baseIndent
+      return NewlineInsertion(
+        replacementRange: insertionRange, text: text,
+        cursorOffset: 1 + innerIndent.utf16.count)
+    }
+
+    let indent = autoIndent
+      ? indentation(
+        before: currentLine, autoIndent: true, addIndent: addIndent, useTabs: useTabs,
+        tabWidth: width)
+      : ""
+    let text = "\n" + indent
+    return NewlineInsertion(
+      replacementRange: insertionRange, text: text, cursorOffset: text.utf16.count)
+  }
+
+  static func dedentedIndentation(_ indent: String, useTabs: Bool, tabWidth: Int) -> String {
+    let width = min(max(tabWidth, 1), 16)
+    if indent.hasSuffix("\t") { return String(indent.dropLast()) }
+    if useTabs {
+      let spaces = indent.reversed().prefix { $0 == " " }.count
+      return String(indent.dropLast(min(spaces, width)))
+    }
+    let trailingTabs = indent.reversed().prefix { $0 == "\t" }.count
+    if trailingTabs > 0 { return String(indent.dropLast()) }
+    let spaces = indent.reversed().prefix { $0 == " " }.count
+    return String(indent.dropLast(min(spaces, width)))
+  }
+
+  private static func indentationUnit(useTabs: Bool, tabWidth: Int) -> String {
+    useTabs ? "\t" : String(repeating: " ", count: min(max(tabWidth, 1), 16))
+  }
+
+  private static func isLabel(_ line: String) -> Bool {
+    let text = line.trimmingCharacters(in: .whitespaces)
+    return text.range(
+      of: #"^(?:(?:case\b.*|default|public|protected|private)|[A-Za-z_]\w*)\s*:$"#,
+      options: .regularExpression) != nil
+  }
+
+  private static func lastCodeCharacter(in line: String) -> Character? {
+    let characters = Array(line)
+    var index = 0
+    var last: Character?
+    var quote: Character?
+    var escaped = false
+    var lineComment = false
+    var blockComment = false
+    while index < characters.count {
+      let character = characters[index]
+      let next = index + 1 < characters.count ? characters[index + 1] : nil
+      if character == "\n" {
+        last = nil
+        lineComment = false
+        escaped = false
+        index += 1
+        continue
+      }
+      if lineComment { index += 1; continue }
+      if blockComment {
+        if character == "*", next == "/" {
+          blockComment = false
+          index += 2
+        } else {
+          index += 1
+        }
+        continue
+      }
+      if let activeQuote = quote {
+        if escaped {
+          escaped = false
+        } else if character == "\\" {
+          escaped = true
+        } else if character == activeQuote {
+          quote = nil
+        }
+        index += 1
+        continue
+      }
+      if character == "/", next == "/" {
+        lineComment = true
+        index += 2
+      } else if character == "/", next == "*" {
+        blockComment = true
+        index += 2
+      } else if character == "\"" || character == "'" {
+        quote = character
+        index += 1
+      } else {
+        if !character.isWhitespace { last = character }
+        index += 1
+      }
+    }
+    return last
   }
 
   static func trimTrailingWhitespace(_ text: String) -> String {

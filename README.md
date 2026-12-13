@@ -1,116 +1,59 @@
-# Embarcadero Dev-C++
-A fast, portable, simple, and free C/C++ IDE. Dev C++ has been downloaded over 67,796,885 times since 2000.
+# Dev-C++ for macOS
 
-Embarcadero Dev-C++ is a new and improved fork (sponsored by Embarcadero) of Bloodshed Dev-C++ and Orwell Dev-C++. It is a full-featured Integrated Development Environment (IDE) and code editor for the C/C++ programming language. It uses Mingw port of GCC (GNU Compiler Collection) as its compiler. Embarcadero Dev-C++ can also be used in combination with Cygwin or any other GCC based compiler. Embarcadero Dev-C++ is built using the latest version of Embarcadero Delphi. Embarcadero Dev-C++ has a low memory footprint because it is a native Windows application and does not use Electron.
+English | [简体中文](README.zh-CN.md)
 
-Download the latest release:
-<https://github.com/Embarcadero/Dev-Cpp/releases>
+Embarcadero Dev-C++ 6.3 was made for Windows. This repository adds an unofficial native macOS port, built with Swift and AppKit. It keeps the familiar project format and workflow where practical, while using macOS tools such as Clang and LLDB.
 
-Main Features include:
+The port is usable for editing, building, and debugging C and C++ projects, but it is still a work in progress. Some Windows features and parts of the original interface are not available yet.
 
-- TDM-GCC 9.2.0 32/64bit
-- Support GCC-based compilers
-- Integrated debugging (using GDB)
-- GPROF profiling
-- Project Manager
-- Customizable syntax highlighting editor
-- Class Browser
-- Code Completion
-- Code Insight
-- Function listing
-- AStyle code formatting support
-- GPROF Profiling support
-- Quickly create Windows, console, static libraries and DLLs
-- Support of templates for creating your own project types
-- Makefile creation
-- Edit and compile Resource files
-- Tool Manager
-- Devpak IDE extensions
-- Print support
-- Find and replace facilities
-- CVS support
+## Install
 
-Supported Operating System:
+Download the DMG from the repository's Releases page, open it, and run `Dev-C++-6.3-macOS.pkg`. The installer places the app in `/Applications`.
 
-- Windows 7
-- Windows 8.1
-- Windows 10
+- macOS 13 or later
+- Universal app for Apple silicon and Intel
+- The app is ad hoc signed and not notarized by Apple, so macOS may show a security warning the first time it opens
+- Building and debugging require Apple's Command Line Tools. Install them with `xcode-select --install` if needed
 
-# Dev C++ Release Notes
+The universal app has been tested on Apple silicon, including an x86_64 smoke test through Rosetta. It has not yet been tested on a physical Intel Mac.
 
-Version 6.2 - 13 November 2020
+## Using the IDE
 
- - Added: 5 new UI styles. Windows 10 Black Pearl, Glossy, Calypso, Flat UI Light, Material Patterns Blue
- - Added: Default encoding for new documents option.
- - Added: New setting to enable and disable font ligature support.
- - Updated: Welcome screen hotkey backgrounds.
- - Updated: Allow multiple instances of Dev-C++ to run simaltaniously.
- - Fixed: Error on AStyle Formatting Config Form
- - Fixed: Double clicking text now selects the current line.
- - Fixed: Auto Indent to {} and : now works correctly.
- - Fixed: CTRL-Y will not delete the current line if there is nothing left to redo.
- - Fixed: Buggy behaviour when highlighting matching braces.
+Open a `.dev` project or a C/C++ source file, then use **Compile and Run** (F11). Native executables are written beside the active source file unless the project specifies an `ExeOutput` directory. Build intermediates stay under `.devcpp-mac`.
 
-Version 6.1 - 2 November 2020
+Programs launched from the IDE run in its Console panel. The panel keeps the program output and shows the elapsed time and return value when the program exits. Double-clicking the generated command-line executable in Finder opens it in macOS Terminal instead. Terminal adds its own login and session messages, which do not come from the program.
 
- - Updated: C++ keyword highlighting. Added some C++20 keywords.
- - Updated: Font ligature support.
- - Updated: SVGIconImageList dependency
- - Updated: SynEdit dependency.
- - Updated: Text file loading and saving dialogs with Encodings.
- - Added: Visual Studio Dark theme.
- - Fixed: Automatic Tab widths.
- - Fixed: Launching help from directory with spaces.
- - Fixed: Welcome screen issue when canceling closing.
- - Fixed: Shortcuts Form dark styling.
- - Fixed: Crash in Issue #26.
+Current macOS features include:
 
-# Screenshot:
+- C and C++ builds with Clang and debugging with LLDB
+- `.dev` project files and common project settings
+- An integrated console with standard input, ANSI colors, and terminal-style programs
+- Header navigation with Shift-click, paired brackets, automatic indentation, and editor zoom
+- Partial import support for Visual Studio and Code::Blocks project files
 
-![Dev C++ Screenshot](https://raw.githubusercontent.com/Embarcadero/Dev-Cpp/master/Source/Images/screenshot800x600.png)
+The Windows toolchain is optional and is not included in the DMG. Some Windows targets can be built with TDM-GCC and Wine after setting them up separately.
 
-# Bundled Compiler
+## Build and test from source
 
-tdm-gcc: GCC compiler, Windows-friendly.
-<https://jmeubank.github.io/tdm-gcc/>
+Install Apple's Command Line Tools and Python 3, then run these commands from the project folder:
 
-# Third Party Libraries
+```sh
+make -C macOS
+make -C macOS test
+make -C macOS smoke
+make -C macOS verify
+```
 
-"Artistic Style is a source code indenter, formatter, and beautifier for the C, C++, C++/CLI, Objective‑C, C# and Java programming languages."
-<http://astyle.sourceforge.net/>
+`verify` creates and checks the DMG and runs the GUI smoke tests. It needs an active macOS desktop session.
 
-"SynEdit is a syntax highlighting edit control, not based on the Windows common controls. SynEdit is compatible with both Delphi and C++ Builder."
-<https://github.com/TurboPack/SynEdit>
+## Known gaps
 
-"FastMM is a fast replacement memory manager for Embarcadero Delphi applications that scales well across multiple threads and CPU cores."
-<https://github.com/pleriche/FastMM5>
+This is an independent macOS implementation, not a feature-complete port of the Windows IDE. AppKit controls and window behavior differ from VCL. The native debugger is LLDB, and some Windows-specific project formats, tools, and UI features are only partly supported. The included `macOS/PORTING.md` has a more detailed feature list and test notes.
 
-"VCL Styles Utils is a Delphi library which extend the RAD Studio VCL Styles."
-<https://github.com/RRUZ/vcl-styles-utils>
+If you report a problem, please include your macOS version, whether you use Apple silicon or Intel, and the relevant build or Console output. A screenshot helps with interface issues.
 
-"DDetours is a library allowing you to hook Delphi and Windows API functions."
-<https://github.com/MahdiSafsafi/DDetours>
+## License and credits
 
-"Components to simplify use of SVG images (resize, fixedcolor, grayscale...). "
-<https://github.com/EtheaDev/SVGIconImageList>
+The original Dev-C++ project is distributed under GPL v2. New macOS port code is marked GPL-2.0-or-later. Third-party components retain their own licenses and notices. See `LICENSE`, `COPYING.txt`, and the relevant directories for details.
 
-"Abbrevia is a compression toolkit for Delphi and C++Builder."
-https://github.com/TurboPack/Abbrevia
-
-"Monokai Theme"
-<https://github.com/rbardini/devcpp-monokai>
-
-"Monokai Fresh Theme"
-<https://github.com/sspathare97/devcpp-monokai_fresh>
-
-# Original Dev-C++ Developers
-
-Find out more about the original developers of Bloodshed Dev-C++:
-
-<https://www.bloodshed.net/devcpp.html>
-
-# Built In Delphi
-
-Find out more information about Embarcadero Delphi:
-
-<https://www.embarcadero.com/products/delphi>
+This is an unofficial community port of Embarcadero Dev-C++, which follows the Bloodshed and Orwell Dev-C++ projects. The original Windows README and its feature history are kept in [`README-Windows.md`](README-Windows.md).

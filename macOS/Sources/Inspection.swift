@@ -68,7 +68,7 @@ extension IDE {
     lastBuild = nil
     logs["Debug"] = ""
     switchChannel("Debug")
-    try execute(cmd, dir: dir, key: "Debug") { status in
+    try execute(cmd, dir: dir, key: "Debug") { status, _ in
       self.debugMode = false
       self.append("LLDB: \(status)\n", "Debug")
     }

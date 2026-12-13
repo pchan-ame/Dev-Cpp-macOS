@@ -40,8 +40,8 @@ extension IDE {
     }
     resetConsole()
     switchChannel("Console")
-    try execute(Command(path, args), dir: dir, key: "Console") {
-      self.append("\nExit: \($0)\n", "Console")
+    try execute(Command(path, args), dir: dir, key: "Console") { status, _ in
+      self.append("\nExit: \(status)\n", "Console")
     }
   }
   func shortcut(_ id: String) -> Int {

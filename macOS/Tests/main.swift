@@ -25,6 +25,24 @@ func test() throws {
       before: "\tif (ready) {", autoIndent: true, addIndent: true, useTabs: true, tabWidth: 4)
       == "\t\t",
     "Tab-based block indentation")
+  let functionBreak = EditorPreferences.newlineInsertion(
+    before: "int main(){", after: "}", autoIndent: true, addIndent: true, useTabs: true,
+    tabWidth: 4)
+  try check(
+    functionBreak.text == "\n\t\n" && functionBreak.cursorOffset == 2,
+    "Paired main braces put the closing brace at column one")
+  let nestedBreak = EditorPreferences.newlineInsertion(
+    before: "int main(){\n\tif (ready) {", after: "}", autoIndent: true, addIndent: true,
+    useTabs: true, tabWidth: 4)
+  try check(nestedBreak.text == "\n\t\t\n\t", "Nested pair indentation and outdent")
+  let commentedBrace = EditorPreferences.newlineInsertion(
+    before: "void f() { // {", after: "", autoIndent: true, addIndent: true, useTabs: false,
+    tabWidth: 2)
+  try check(commentedBrace.text == "\n  ", "Braces in comments do not change indentation")
+  let quotedBrace = EditorPreferences.newlineInsertion(
+    before: "const char *s = \"{\";", after: "", autoIndent: true, addIndent: true,
+    useTabs: false, tabWidth: 2)
+  try check(quotedBrace.text == "\n", "Braces in strings do not change indentation")
   try check(
     EditorPreferences.indentation(
       before: "  namespace demo {", autoIndent: true, addIndent: true, useTabs: false, tabWidth: 2)
@@ -39,6 +57,9 @@ func test() throws {
       before: "\tvalue {", autoIndent: false, addIndent: true, useTabs: true, tabWidth: 4
     ).isEmpty,
     "Disabled auto indentation")
+  try check(
+    EditorPreferences.dedentedIndentation("\t\t", useTabs: true, tabWidth: 4) == "\t",
+    "Closing brace dedents one tab")
   try check(
     EditorPreferences.trimTrailingWhitespace("a  \r\nb\t\n") == "a\r\nb\n",
     "Trailing whitespace normalization")
@@ -78,6 +99,12 @@ func test() throws {
     "Formatted timestamp autosave path")
   settings.removePersistentDomain(forName: settingsDomain)
   let terminal = AnsiTerminal()
+  let runSummary = ConsoleRunSummary.text(elapsed: 0.01359, returnValue: 0)
+  try check(
+    runSummary.contains(String(repeating: "-", count: 70))
+      && runSummary.contains("Process exited after 0.01359 seconds with return value 0")
+      && runSummary.contains("Press any key to continue"),
+    "Windows-style process summary")
   terminal.feed("state: 0%\rstate: 100%\n")
   try check(terminal.plainText == "state: 100%\n", "Carriage return replaces terminal line")
   terminal.reset()
@@ -212,6 +239,35 @@ func test() throws {
   } catch { rejectedProperty = true }
   try check(rejectedProperty, "Variable wizard rejects invalid identifiers")
   print("PASS: member variable scope, inline and source accessors compile")
+  let headerRoot = dir.appendingPathComponent("Header Lookup", isDirectory: true)
+  let headerFolder = headerRoot.appendingPathComponent("include dir/nested", isDirectory: true)
+  try fm.createDirectory(at: headerFolder, withIntermediateDirectories: true)
+  let headerFile = headerFolder.appendingPathComponent("value header.h")
+  try "#pragma once\n".write(to: headerFile, atomically: true, encoding: .utf8)
+  let headerSource = headerRoot.appendingPathComponent("main.cpp")
+  let includeLine = "#include <nested/value header.h>\n"
+  try includeLine.write(to: headerSource, atomically: true, encoding: .utf8)
+  var headerProject = DevProject(
+    new: headerRoot.appendingPathComponent("headers.dev"), type: 1, cpp: true)
+  headerProject.set("Includes", "\"include dir\"")
+  try headerProject.save()
+  headerProject = try DevProject(headerProject.url)
+  let clickedName = "value header.h"
+  let clickedOffset = includeLine.ns.range(of: clickedName).location + 3
+  let includeRef = IncludeReference.at(includeLine, utf16Offset: clickedOffset)
+  try check(includeRef == IncludeReference(path: "nested/value header.h", quoted: false), "Shift-click include parsing")
+  try check(
+    HeaderNavigation.resolve(
+      includeRef!, source: headerSource, project: headerProject, compiler: "/usr/bin/clang++",
+      windows: false)?.standardizedFileURL == headerFile.standardizedFileURL,
+    "Project header include resolution")
+  let standardHeader = IncludeReference(path: "iostream", quoted: false)
+  try check(
+    HeaderNavigation.resolve(
+      standardHeader, source: headerSource, project: nil, compiler: "/usr/bin/clang++",
+      windows: false) != nil,
+    "Compiler system header resolution")
+  print("PASS: Shift-click header parsing and include search paths")
   let nestedClassSource = """
     class OuterTarget {
       class InnerTarget {
@@ -315,10 +371,51 @@ func test() throws {
   try project.save()
   project = try DevProject(url)
   let build = try Build(file: main, project: project)
+  try check(
+    build.output.deletingLastPathComponent().standardizedFileURL == dir.standardizedFileURL,
+    "Default native executable is placed in the project/source directory")
   try build.prepare(clean: true)
   for cmd in build.commands { _ = try run(cmd, at: dir) }
-  try check(try run(Command(build.output.path, []), at: dir).trim == "answer=42", "Mixed C/C++")
-  print("PASS: mixed C/C++, Windows paths, Unicode, spaces")
+  try check(
+    try run(Command(build.output.path, []), at: dir).trim == "answer=42",
+    "Mixed C/C++ output runs from the project/source directory")
+  print("PASS: mixed C/C++, source-directory executable, Windows paths, Unicode, spaces")
+  let singleSourceDir = dir.appendingPathComponent("single source with spaces", isDirectory: true)
+  try fm.createDirectory(at: singleSourceDir, withIntermediateDirectories: true)
+  let singleSource = singleSourceDir.appendingPathComponent("single.cpp")
+  try "#include <iostream>\nint main(){std::cout << \"single-file-ok\\n\";}\n".write(
+    to: singleSource, atomically: true, encoding: .utf8)
+  let singleBuild = try Build(file: singleSource)
+  try check(
+    singleBuild.output.deletingLastPathComponent().standardizedFileURL
+      == singleSourceDir.standardizedFileURL,
+    "Single-source executable is beside its CPP file")
+  try singleBuild.prepare(clean: true)
+  for command in singleBuild.commands { _ = try run(command, at: singleSourceDir) }
+  try check(
+    try run(Command(singleBuild.output.path, []), at: singleSourceDir).trim == "single-file-ok",
+    "Single-source executable runs from its CPP directory")
+  print("PASS: single CPP executable beside its source")
+  let nestedProjectFile = dir.appendingPathComponent("nested.dev")
+  let nestedSourceDir = dir.appendingPathComponent("src", isDirectory: true)
+  try fm.createDirectory(at: nestedSourceDir, withIntermediateDirectories: true)
+  let nestedMain = nestedSourceDir.appendingPathComponent("nested.cpp")
+  try "#include <iostream>\nint main(){std::cout << \"project-source-ok\\n\";}\n".write(
+    to: nestedMain, atomically: true, encoding: .utf8)
+  var nestedProject = DevProject(new: nestedProjectFile, type: 1, cpp: true)
+  try nestedProject.add(nestedMain)
+  try nestedProject.save()
+  let nestedBuild = try Build(file: nestedMain, project: nestedProject)
+  try check(
+    nestedBuild.output.deletingLastPathComponent().standardizedFileURL
+      == nestedSourceDir.standardizedFileURL,
+    "Project executable follows the active CPP source directory")
+  try nestedBuild.prepare(clean: true)
+  for command in nestedBuild.commands { _ = try run(command, at: dir) }
+  try check(
+    try run(Command(nestedBuild.output.path, []), at: dir).trim == "project-source-ok",
+    "Project executable runs from its CPP directory")
+  print("PASS: project executable beside active CPP source")
   if Build.windowsInstalled {
     let win = try Build(file: main, project: project, windows: true, profile: true)
     try win.prepare(clean: true)

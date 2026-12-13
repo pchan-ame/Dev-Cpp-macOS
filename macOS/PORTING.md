@@ -14,13 +14,13 @@
 
 ## 安装与使用
 
-这是基于 6.3 的非官方原生移植预览版。目标系统为 macOS 13 或更新版本，包含 arm64 和 x86_64。打开 DMG，将 Dev-C++.app 拖到 Applications 后启动。当前采用本地 ad hoc 签名，未进行 Apple Developer ID 签名与公证。编译和调试使用系统 Command Line Tools；缺少时运行 `xcode-select --install`。AStyle 为可选工具，安装方式 `brew install astyle`。
+这是基于 6.3 的非官方原生移植预览版。目标系统为 macOS 13 或更新版本，包含 arm64 和 x86_64。打开 DMG 后双击 `Dev-C++-6.3-macOS.pkg`，按 macOS 安装器提示安装到 `/Applications`。应用采用本地 ad hoc 签名，安装包未进行 Apple Developer ID 签名与公证。编译和调试使用系统 Command Line Tools；缺少时运行 `xcode-select --install`。AStyle 为可选工具，安装方式 `brew install astyle`。
 
-- 文件 → 新建 → 项目（File → New → Project）：选择 Hello World 和 C++，保存在新的可写文件夹，按 F11。可在底部 Console 输入并回车，Ctrl+D 结束输入。单个源文件也可直接打开编译。
+- 文件 → 新建 → 项目（File → New → Project）：选择 Hello World 和 C++，保存在新的可写文件夹，按 F11。原生可执行文件默认生成在当前 CPP 源文件所在目录，项目里手动设置的 ExeOutput 路径优先。使用 IDE 的“编译运行”时，程序在内嵌 Console 中运行，结束后保留输出并显示分隔线、耗时、返回值和继续提示。可在底部 Console 输入并回车，Ctrl+D 结束输入。若在 Finder 里双击生成的命令行可执行文件，macOS 会用 Terminal 打开它，显示 Terminal 自身的登录/会话信息，这是系统启动命令行程序的行为。
 - Tools → Compiler Options 可配置原生 C/C++ 编译器、链接器、Make、LLDB、`clangd` 和 macOS `sample` 性能分析器的绝对路径，也可保存额外编译选项。默认值来自系统 Command Line Tools。
 - F4 断点，F5 调试或继续，F6 停止，F7 下一行，F8 进入函数，F9 编译，F10 运行，F11 编译运行，F12 重建。部分键盘需要 Fn。Debug 输入框可用 LLDB 命令，如 `frame variable`、`bt`、`finish` 和 `quit`。断点在启动调试时下发。
 - Tools → Language 可在简体中文、英文间切换。原版菜单和大部分命令采用 Lang/Chinese.lng；部分对话框、工具输出仍是英文。右下角更改保存编码；File → Reopen with Encoding 可指定打开编码。支持 UTF-8、UTF-16、GB18030、Windows-1252/1251、Shift-JIS、Big5 和 ISO-8859-1。无 BOM 旧编码存在歧义，先确认文本再保存。混合换行符保存后统一为同一种。Clang 默认需要 UTF-8 源码。
-- 双击诊断或查找结果跳到源码。编译产物位于工程目录 `.devcpp-mac`。Project → Run Makefile 可显式执行自定义 Makefile。生成的 Makefile 使用本机绝对路径，移动后需重新生成。`Type=1/2/3` 分别生成控制台、静态库、动态库；Windows 路径中的盘符和 UNC 路径需手工改成相对路径。
+- 双击诊断或查找结果跳到源码。构建缓存与对象文件位于工程目录 `.devcpp-mac`，原生可执行文件默认放在当前 CPP 源文件目录。Project → Run Makefile 可显式执行自定义 Makefile。生成的 Makefile 使用本机绝对路径，移动后需重新生成。`Type=1/2/3` 分别生成控制台、静态库、动态库；Windows 路径中的盘符和 UNC 路径需手工改成相对路径。
 
 ## 构建及验证
 
@@ -29,6 +29,7 @@
 ## 功能差异与替代方案
 
 - macOS 窗口装饰、字体、工具提示、系统菜单和打印对话框由 AppKit 提供。主菜单结构、图标、面板布局取自上游。欢迎页可切换四种深色背景、编辑器字体与语言；编辑器选项可设置字体系列和字号、自动缩进、花括号缩进、制表符/空格、制表宽度、边栏与行号、保存时清理行尾空格、创建 `.bak` 备份及自动保存。自动保存支持 1–60 分钟间隔、当前文件/全部打开文件/项目文件范围，以及覆盖原文件或按 Unix/格式化时间戳保存副本。环境选项还可设置新项目默认 C/C++、运行时最小化和欢迎页最近文件数量。类向导可生成带 include guard 的头文件及源文件，设置继承、访问级别、构造/析构函数，并可选择将文件加入当前项目。成员函数向导可选择打开工程中的类，为指定访问级别添加普通、静态、虚拟、纯虚或内联成员，并在匹配的 `.cpp/.cc/.cxx` 文件添加定义。成员变量向导支持 private/protected/public 字段、可选 getter/setter 和独立的头文件内联选项，外置访问器写入同目录匹配源文件。类解析采用文本级匹配，复杂宏、原始字符串边界、模板嵌套和命名空间上下文并未达到 Clang AST 的完整准确性。侧栏和底部输出区可拖动调整尺寸并记住位置；视图菜单可把当前文件移到另一栏；可在工具菜单自定义 F1–F12 和 Ctrl 字母组合、管理外部工具（参数支持 <FILE> <DIR> <PROJECT>）。VCL 主题、完整拖拽停靠、其他编辑器首选项及向导细节尚未全部等价。类浏览器可切换当前文件、工程和全部已打开文件，以文本模式列出函数与类，可查看头文件依赖，支持当前文件的简单继承成员，不提供完整继承图。语义补全、类型提示和声明/定义跳转通过系统 clangd 使用当前缓冲区与工程选项；无语义结果时补全回退到词表。工程虚拟文件夹支持新增、改名、删除，右键单元可以移动、重命名、移出工程。
+- 编辑器补充行为已在本轮实现。输入 `{}`、`[]`、`()`、单双引号会自动成对补齐；Shift+点击 `#include` 路径会在编辑器标签打开项目或系统头文件。Shift+滚轮和触控板捏合调整编辑器字号。自动缩进对普通嵌套块和闭合花括号做缩进级别调整，并忽略常见字符串和注释里的花括号。
 - `bash macOS/classic --setup /path/to/Embarcadero_Dev-Cpp_6.3_TDM-GCC_9.2_Setup.exe` 使用指定 SHA-256 的用户安装包，需要 `brew install sevenzip`、可运行 x86_64 程序的系统及网络。它将 Wine 和 TDM 工具安装在 ~/Library/Application Support/DevCpp63。重启应用后可另选 TDM-GCC 9.2 构建 Windows PE，由 Wine 运行。该组件不是 DMG 内置运行时。直接运行 `macOS/classic` 尝试启动 Windows 原版仅作排查：当前测试机 Wine 11 下 devcpp.exe 初始化异常退出 41，不能作为已通过的兼容方案。
 - TDM-GCC 模式支持文本编辑 .rc、调用 windres、构建 DLL 和 Win32 示例、执行 Windows 自定义 Makefile（mingw32-make），调试调用随附的 gdb64，控制台程序的性能分析使用 -pg 和 GPROF，报告在 Debug 面板。原生 macOS 控制台项目也支持 Profile，使用系统 `/usr/bin/sample` 在程序运行期间采样，并把报告放入 Debug 面板和工程的 `.devcpp-mac/*/sample.txt`。含非 ASCII 文件名的 Windows 断点可能需要用 GDB 的短路径或函数名指定。可导入 Visual C++ .dsp/.vcxproj 的文件清单、宏、包含目录与部分配置；Code::Blocks 导入支持项目级单元、构建目标、虚拟目录、单元过滤、权重和常用编译/链接选项。MSBuild 的全部条件、目标和自定义命令、可视化资源编辑及 Delphi 插件尚未完整迁移。可用 Windows 虚拟机运行原版处理这些项目；版本控制可用外部客户端。macOS 程序的调试使用 LLDB，未实现 GDB 的全部视图和跟踪语义。运行控制台使用 PTY，支持标准输入、ANSI 颜色与 256 色、回车覆盖、光标定位、擦除/插入/删除行、区域滚动、替代屏幕、备用屏幕光标模式、基础 DECSC/DECRC、终端尺寸变化以及 raw/cbreak 程序的方向键和控制键输入。仍未覆盖完整 VT 状态机，包括宽字符单元格、鼠标报告、全部 DEC 私有模式、状态机边缘语义和完整终端滚动缓冲交互。调试器保持独立管道，以免破坏 LLDB 命令协议。
 - 保留上游 LICENSE、COPYING.txt 及原始版权头；源归档内含完整第三方文件，包括 AStyle/doc/LICENSE.md、Source/VCL 下各组件和 Source/Tools 下 LibTar 的许可证。macOS 子目录为新增的 GPL-2.0-or-later 代码，非上游官方发行版。

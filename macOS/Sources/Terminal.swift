@@ -1,6 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import Foundation
 
+enum ConsoleRunSummary {
+  static func text(elapsed: TimeInterval, returnValue: Int32) -> String {
+    let duration = max(0, elapsed)
+    let result = String(
+      format: "Process exited after %.5f seconds with return value %d",
+      locale: Locale(identifier: "en_US_POSIX"), arguments: [duration, returnValue])
+    return "\n" + String(repeating: "-", count: 70) + "\n" + result
+      + "\nPress any key to continue . . .\n"
+  }
+}
+
 enum TerminalColor: Equatable {
   case indexed(Int)
   case rgb(Int, Int, Int)

@@ -46,19 +46,133 @@ let symbolPattern = try! NSRegularExpression(
 
 class CodeView: NSTextView {
   var semantic = [String]()
+  var openShiftClickedInclude: ((IncludeReference) -> Void)?
+  var zoomFont: ((Int) -> Void)?
+  private var magnificationRemainder: CGFloat = 0
+
+  private let pairs: [Character: Character] = [
+    "{": "}", "[": "]", "(": ")", "\"": "\"", "'": "'",
+  ]
+
+  private func effectiveRange(_ requested: NSRange) -> NSRange {
+    requested.location == NSNotFound ? selectedRange() : requested
+  }
+
+  override func mouseDown(with event: NSEvent) {
+    if event.modifierFlags.contains(.shift), let openShiftClickedInclude {
+      let point = convert(event.locationInWindow, from: nil)
+      let offset = characterIndexForInsertion(at: point)
+      if let reference = IncludeReference.at(string, utf16Offset: offset) {
+        openShiftClickedInclude(reference)
+        return
+      }
+    }
+    super.mouseDown(with: event)
+  }
+
   override func insertNewline(_ sender: Any?) {
-    let r = selectedRange()
+    let r = effectiveRange(selectedRange())
     let s = string.ns
-    let start = s.lineRange(for: NSRange(location: r.location, length: 0)).location
-    let prefix = s.substring(with: NSRange(location: start, length: r.location - start))
+    let before = s.substring(to: r.location)
+    let after = s.substring(from: NSMaxRange(r))
     let defaults = UserDefaults.standard
-    let indent = EditorPreferences.indentation(
-      before: prefix,
+    let edit = EditorPreferences.newlineInsertion(
+      before: before, after: after,
       autoIndent: EditorPreferences.bool("autoIndent", default: true, in: defaults),
       addIndent: EditorPreferences.bool("addIndent", default: true, in: defaults),
       useTabs: EditorPreferences.bool("useTabs", default: true, in: defaults),
       tabWidth: EditorPreferences.integer("tabWidth", default: 4, in: defaults))
-    insertText("\n" + indent, replacementRange: r)
+    var replacement = edit.replacementRange
+    replacement.length = r.length
+    super.insertText(edit.text, replacementRange: replacement)
+    setSelectedRange(NSRange(
+      location: replacement.location + edit.cursorOffset, length: 0))
+  }
+
+  override func insertText(_ inserted: Any, replacementRange requested: NSRange) {
+    guard let text = inserted as? String, text.count == 1, let character = text.first else {
+      super.insertText(inserted, replacementRange: requested)
+      return
+    }
+    let range = effectiveRange(requested)
+    let source = string.ns
+    if range.length == 0, [")", "]", "}", "\"", "'"].contains(character),
+      range.location < source.length,
+      source.substring(with: NSRange(location: range.location, length: 1)) == text
+    {
+      setSelectedRange(NSRange(location: range.location + 1, length: 0))
+      return
+    }
+
+    if character == "}", range.length == 0,
+      EditorPreferences.bool("autoIndent", default: true, in: UserDefaults.standard)
+    {
+      let lineStart = source.lineRange(for: NSRange(location: range.location, length: 0)).location
+      let leading = source.substring(
+        with: NSRange(location: lineStart, length: range.location - lineStart))
+      if leading.allSatisfy({ $0 == " " || $0 == "\t" }) {
+        let defaults = UserDefaults.standard
+        let indent = EditorPreferences.dedentedIndentation(
+          leading,
+          useTabs: EditorPreferences.bool("useTabs", default: true, in: defaults),
+          tabWidth: EditorPreferences.integer("tabWidth", default: 4, in: defaults))
+        super.insertText(
+          indent + text,
+          replacementRange: NSRange(location: lineStart, length: range.location - lineStart))
+        return
+      }
+    }
+
+    guard let closing = pairs[character] else {
+      super.insertText(inserted, replacementRange: range)
+      return
+    }
+    if character == "\"" || character == "'" {
+      let prefix = source.substring(to: range.location)
+      let backslashes = prefix.reversed().prefix { $0 == "\\" }.count
+      if backslashes % 2 == 1 {
+        super.insertText(inserted, replacementRange: range)
+        return
+      }
+    }
+    if range.length > 0 {
+      let selected = source.substring(with: range)
+      super.insertText(String(character) + selected + String(closing), replacementRange: range)
+      setSelectedRange(NSRange(location: range.location + 1, length: selected.ns.length))
+    } else {
+      super.insertText(String(character) + String(closing), replacementRange: range)
+      setSelectedRange(NSRange(location: range.location + 1, length: 0))
+    }
+  }
+
+  override func scrollWheel(with event: NSEvent) {
+    if event.modifierFlags.contains(.shift) {
+      let delta = event.scrollingDeltaY != 0 ? event.scrollingDeltaY : event.deltaY
+      if zoomFromShiftScroll(deltaY: delta) { return }
+    }
+    super.scrollWheel(with: event)
+  }
+
+  override func magnify(with event: NSEvent) {
+    accumulateMagnification(event.magnification)
+  }
+
+  @discardableResult func zoomFromShiftScroll(deltaY: CGFloat) -> Bool {
+    guard deltaY != 0 else { return false }
+    zoomFont?(deltaY > 0 ? 1 : -1)
+    return true
+  }
+
+  func accumulateMagnification(_ delta: CGFloat) {
+    magnificationRemainder += delta
+    while magnificationRemainder >= 0.07 {
+      magnificationRemainder -= 0.07
+      zoomFont?(1)
+    }
+    while magnificationRemainder <= -0.07 {
+      magnificationRemainder += 0.07
+      zoomFont?(-1)
+    }
   }
   override func insertTab(_ sender: Any?) {
     let defaults = UserDefaults.standard

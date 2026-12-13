@@ -53,7 +53,9 @@ extension IDE {
     resetConsole(
       (key == "CMD" ? "CMD" : key == "PowerShell" ? "PowerShell" : cmd.display) + "\n")
     switchChannel("Console")
-    try execute(cmd, dir: root, key: "Console") { self.append("\nExit: \($0)\n", "Console") }
+    try execute(cmd, dir: root, key: "Console") { status, _ in
+      self.append("\nExit: \(status)\n", "Console")
+    }
     window.makeFirstResponder(input)
   }
 }

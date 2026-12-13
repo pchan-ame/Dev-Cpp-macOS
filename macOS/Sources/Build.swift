@@ -123,7 +123,9 @@ struct Build {
     }
     let filename = kind == 2 ? "lib\(target).a" : (kind == 3 ? "lib\(target).dylib" : target)
     let winName = target.utf8.allSatisfy { $0 < 128 } ? target : "program"
-    var outputDirectory = buildCache
+    // Native executables sit beside the active source file, matching the
+    // expected Dev-C++ workflow. Keep intermediates isolated in buildCache.
+    var outputDirectory = !windows && kind == 1 ? file.deletingLastPathComponent() : buildCache
     var objectsDirectory = buildCache
     var outputName = windows
       ? winName + (kind == 3 ? ".dll" : kind == 2 ? ".a" : ".exe") : filename
@@ -378,11 +380,14 @@ struct Build {
       if fm.fileExists(atPath: output.path) {
         try fm.removeItem(at: output)
       }
+      let outputLivesInCache =
+        output.deletingLastPathComponent().standardizedFileURL.path
+        == cache.standardizedFileURL.path
       for file in objectFiles where fm.fileExists(atPath: file.path) {
         try fm.removeItem(at: file)
       }
       for f in try fm.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)
-      where f.lastPathComponent == output.lastPathComponent
+      where (outputLivesInCache && f.lastPathComponent == output.lastPathComponent)
         || f.lastPathComponent.range(of: #"^unit[0-9]+\.o$"#, options: .regularExpression) != nil
       {
         if try f.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true {

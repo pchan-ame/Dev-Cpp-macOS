@@ -6,11 +6,16 @@ dmg=../Dev-C++-6.3-macOS.dmg
 hdiutil verify "$dmg" >build/verify.log
 mount=$(mktemp -d "$PWD/build/mount.XXXXXX")
 hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
-trap 'hdiutil detach "$mount"; rmdir "$mount" 2>/dev/null || true' EXIT
-app="$mount/Dev-C++.app"
+package_tree=$(mktemp -d "$PWD/build/package-tree.XXXXXX")
+trap 'hdiutil detach "$mount"; rmdir "$mount" 2>/dev/null || true; rm -rf "$package_tree"' EXIT
+pkg="$mount/Dev-C++-6.3-macOS.pkg"
+[[ -f "$pkg" && ! -e "$mount/Applications" ]]
+pkgutil --expand-full "$pkg" "$package_tree/expanded"
+grep -Fq 'install-location="/"' "$package_tree/expanded/PackageInfo"
+grep -Fq 'path="./Applications/Dev-C++.app"' "$package_tree/expanded/PackageInfo"
+app="$package_tree/expanded/Payload/Applications/Dev-C++.app"
 codesign --verify --deep --strict "$app"
 lipo "$app/Contents/MacOS/DevCpp" -verify_arch arm64 x86_64
-[[ $(readlink "$mount/Applications") == /Applications ]]
 [[ -s "$mount/.VolumeIcon.icns" ]]
 cmp "$app/Contents/Resources/DevCpp.icns" build/DevCpp.icns
 python3 - "$mount/Source & Licenses/DevCpp-source.zip" <<'PY'
@@ -19,7 +24,7 @@ from pathlib import Path
 import sys
 with ZipFile(sys.argv[1]) as z:
     assert z.testzip() is None
-    for name in ['LICENSE','COPYING.txt','AStyle/doc/LICENSE.md','Source/devcpp.dpr','Source/VCL/DDetours/LICENSE','Source/VCL/SVGIconImageList/LICENSE','macOS/Makefile','macOS/Icon.swift','macOS/Tests/TerminalTests.swift','macOS/Tests/ConsoleTUI.c',*[str(f.relative_to('..')) for f in Path('../macOS/Sources').glob('*.swift')]]:
+    for name in ['LICENSE','COPYING.txt','README.md','README-Windows.md','README.zh-CN.md','AStyle/doc/LICENSE.md','Source/devcpp.dpr','Source/VCL/DDetours/LICENSE','Source/VCL/SVGIconImageList/LICENSE','macOS/Makefile','macOS/Icon.swift','macOS/Tests/TerminalTests.swift','macOS/Tests/ConsoleTUI.c',*[str(f.relative_to('..')) for f in Path('../macOS/Sources').glob('*.swift')]]:
         assert z.read('DevCpp/'+name) == (Path('..')/name).read_bytes(),name
 print('PASS: source, icon, original notices and licenses')
 PY

@@ -5,6 +5,7 @@ extension IDE {
   func smoke() {
     attempt {
       let url = URL(fileURLWithPath: CommandLine.arguments.last!)
+      try editorInputSmoke()
       window.displayIfNeeded()
       let welcomeImage = root.bitmapImageRepForCachingDisplay(in: root.bounds)!
       root.cacheDisplay(in: root.bounds, to: welcomeImage)
@@ -22,6 +23,8 @@ extension IDE {
       print("PASS: welcome, create, close")
       try open(url)
       guard let tab = selected, tab.url != nil else { throw Problem("No editor") }
+      try shiftClickHeaderSmoke(restore: tab)
+      try fontZoomSmoke(tab)
       try projectOptionsSmoke()
       try splitterSmoke()
       try classWizardSmoke(restore: tab)
@@ -202,6 +205,100 @@ extension IDE {
     }
   }
 
+  func editorInputSmoke() throws {
+    let saved = ["autoIndent", "addIndent", "useTabs", "tabWidth"].map {
+      ($0, defaults.object(forKey: $0))
+    }
+    defer {
+      for (key, value) in saved {
+        if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+      }
+    }
+    defaults.set(true, forKey: "autoIndent")
+    defaults.set(true, forKey: "addIndent")
+    defaults.set(true, forKey: "useTabs")
+    defaults.set(4, forKey: "tabWidth")
+
+    for (opener, pair) in [("{", "{}"), ("[", "[]"), ("(", "()"), ("\"", "\"\""), ("'", "''")] {
+      let editor = CodeView(frame: NSRect(x: 0, y: 0, width: 300, height: 120))
+      editor.insertText(opener, replacementRange: NSRange(location: 0, length: 0))
+      guard editor.string == pair, editor.selectedRange().location == 1 else {
+        throw Problem("Auto-pair insertion for \(opener)")
+      }
+    }
+
+    let braces = CodeView(frame: NSRect(x: 0, y: 0, width: 300, height: 120))
+    braces.insertText("{", replacementRange: NSRange(location: 0, length: 0))
+    braces.insertNewline(nil)
+    guard braces.string == "{\n\t\n}" && braces.selectedRange().location == 3 else {
+      throw Problem("Opening and closing brace indentation")
+    }
+    let nested = CodeView(frame: NSRect(x: 0, y: 0, width: 300, height: 120))
+    nested.string = "\t\t"
+    nested.setSelectedRange(NSRange(location: nested.string.ns.length, length: 0))
+    nested.insertText("}", replacementRange: nested.selectedRange())
+    guard nested.string == "\t}" else { throw Problem("Typed closing brace outdent") }
+
+    var zoomSteps = 0
+    let zoom = CodeView(frame: NSRect(x: 0, y: 0, width: 300, height: 120))
+    zoom.zoomFont = { zoomSteps += $0 }
+    guard zoom.zoomFromShiftScroll(deltaY: 1) else { throw Problem("Shift-scroll font zoom") }
+    zoom.accumulateMagnification(0.08)
+    guard zoomSteps == 2 else { throw Problem("Trackpad magnification font zoom") }
+    print("PASS: paired delimiters, brace indentation, shift-scroll and pinch zoom")
+  }
+
+  func shiftClickHeaderSmoke(restore original: Tab) throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "DevCpp-header-click-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let source = folder.appendingPathComponent("include test.cpp")
+    let header = folder.appendingPathComponent("header test.h")
+    try "#pragma once\n".write(to: header, atomically: true, encoding: .utf8)
+    newTab(SourceText("#include \"header test.h\"\n"), file: source)
+    guard let sourceTab = selected else { throw Problem("Temporary source tab did not open") }
+    let pathRange = sourceTab.text.string.ns.range(of: "header test.h")
+    guard pathRange.location != NSNotFound,
+      let container = sourceTab.text.textContainer,
+      let layout = sourceTab.text.layoutManager
+    else { throw Problem("Include token is not laid out") }
+    layout.ensureLayout(for: container)
+    let glyphRange = layout.glyphRange(forCharacterRange: pathRange, actualCharacterRange: nil)
+    let tokenRect = layout.boundingRect(forGlyphRange: glyphRange, in: container)
+    let localPoint = NSPoint(
+      x: tokenRect.midX + sourceTab.text.textContainerOrigin.x,
+      y: tokenRect.midY + sourceTab.text.textContainerOrigin.y)
+    let windowPoint = sourceTab.text.convert(localPoint, to: nil)
+    guard let click = NSEvent.mouseEvent(
+      with: .leftMouseDown, location: windowPoint, modifierFlags: [.shift],
+      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+      context: nil, eventNumber: 1, clickCount: 1, pressure: 1)
+    else { throw Problem("Could not create Shift-click event") }
+    sourceTab.text.mouseDown(with: click)
+    guard selected?.url?.standardizedFileURL == header.standardizedFileURL,
+      tabs.contains(where: { $0.url?.standardizedFileURL == header.standardizedFileURL })
+    else { throw Problem("Shift-click did not open the header as a tab") }
+    for tab in tabs.reversed() where tab.url == source || tab.url == header {
+      guard close(tab) else { throw Problem("Temporary header tab would not close") }
+    }
+    select(original)
+    print("PASS: shift-click include opens its header tab")
+  }
+
+  func fontZoomSmoke(_ tab: Tab) throws {
+    let original = EditorPreferences.integer("font", default: 14, in: defaults)
+    tab.text.zoomFromShiftScroll(deltaY: 1)
+    guard tab.text.font?.pointSize == CGFloat(min(original + 1, 48)) else {
+      throw Problem("Shift-scroll did not change editor font size")
+    }
+    tab.text.accumulateMagnification(-0.08)
+    guard tab.text.font?.pointSize == CGFloat(original) else {
+      throw Problem("Pinch did not restore editor font size")
+    }
+    print("PASS: font zoom updates all editor layout")
+  }
+
   func classWizardSmoke(restore original: Tab) throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
       "DevCpp-class-wizard-\(UUID().uuidString)", isDirectory: true)
@@ -347,11 +444,20 @@ extension IDE {
       print("FAIL: unexpected console test phase")
       exit(1)
     }
-    if status != 0 || logs["Console"]?.contains("Hello world!") != true {
+    let completedConsole = logs["Console"] ?? ""
+    if status != 0 || !completedConsole.contains("Hello world!") {
       print(logs)
       exit(1)
     }
     if testPhase == 0 {
+      guard completedConsole.contains(String(repeating: "-", count: 70)),
+        completedConsole.contains("with return value 0\nPress any key to continue . . ."),
+        !completedConsole.contains("Last login:"), !completedConsole.contains("Saving session"),
+        channel == "Console", !bottomHidden
+      else {
+        print("FAIL: console completion summary or retained console", logs)
+        exit(1)
+      }
       print("PASS: native window, SVG, breakpoint, build, console")
       testPhase = 1
       performAction("Debug")
@@ -376,6 +482,8 @@ extension IDE {
     }
     guard testPhase == 4, let console = logs["Console"],
       console.contains("Enter value: "), console.contains("Hello world! 42"),
+      console.contains(String(repeating: "-", count: 70)),
+      console.contains("with return value 0\nPress any key to continue . . ."),
       consoleTerminal.plainText.contains("Hello world! 42"),
       let expectedSize = smokeExpectedTerminalSize,
       consoleTerminal.plainText.contains(

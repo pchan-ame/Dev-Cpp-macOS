@@ -16,3 +16,16 @@ with ZipFile(archive,'a',compression=ZIP_DEFLATED) as z:
         if not f.is_file() or 'build' in f.relative_to(sources).parts or f.name == '.DS_Store' or f.suffix == '.dmg':
             continue
         z.write(f,'DevCpp/'+str(f.relative_to(root)))
+
+# git archive uses the upstream commit for the original source tree. Replace
+# its READMEs with the port overview and retain the upstream README separately.
+updated = archive.with_suffix(archive.suffix + '.updated')
+with ZipFile(archive, 'r') as old, ZipFile(updated, 'w', compression=ZIP_DEFLATED) as new:
+    for item in old.infolist():
+        if item.filename in ('DevCpp/README.md', 'DevCpp/README-Windows.md', 'DevCpp/README.zh-CN.md'):
+            continue
+        new.writestr(item, old.read(item.filename))
+    new.write(root/'README.md', 'DevCpp/README.md')
+    new.write(root/'README-Windows.md', 'DevCpp/README-Windows.md')
+    new.write(root/'README.zh-CN.md', 'DevCpp/README.zh-CN.md')
+updated.replace(archive)

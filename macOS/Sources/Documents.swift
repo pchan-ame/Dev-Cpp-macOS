@@ -38,6 +38,11 @@ extension IDE {
     let t = Tab(source, file)
     t.text.backgroundColor = theme
     t.scroll.backgroundColor = theme
+    t.text.openShiftClickedInclude = { [weak self, weak t] path in
+      guard let self, let t else { return }
+      self.attempt { try self.openIncludedHeader(path, from: t) }
+    }
+    t.text.zoomFont = { [weak self] steps in self?.zoomEditorFont(by: steps) }
     tabs.append(t)
     t.changed = { [weak self, weak t] edit in
       guard let self, let t else { return }
@@ -50,6 +55,30 @@ extension IDE {
     }
     select(t)
   }
+
+  func zoomEditorFont(by steps: Int) {
+    let oldSize = EditorPreferences.integer("font", default: 14, in: defaults)
+    let newSize = min(max(oldSize + steps, 9), 48)
+    guard newSize != oldSize else { return }
+    defaults.set(newSize, forKey: "font")
+    applyEditorPreferences()
+  }
+
+  func openIncludedHeader(_ reference: IncludeReference, from tab: Tab) throws {
+    guard let source = tab.url else {
+      throw Problem("Save this source file before opening its header.")
+    }
+    let windows = compiler.indexOfSelectedItem >= 2
+    let compilerPath = windows
+      ? ""
+      : (source.pathExtension.lowercased() == "c" ? NativeTools.cCompiler : NativeTools.cppCompiler)
+    guard let file = HeaderNavigation.resolve(
+      reference, source: source, project: project, compiler: compilerPath, windows: windows,
+      extraFlags: defaults.string(forKey: "flags") ?? "")
+    else { throw Problem("Header file was not found: \(reference.path)") }
+    try open(file)
+  }
+
   func select(_ t: Tab?) {
     if tabs.count < 2 { rightTab = nil }
     let other =
