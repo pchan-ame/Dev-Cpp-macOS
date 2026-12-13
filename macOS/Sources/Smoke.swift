@@ -128,6 +128,21 @@ extension IDE {
       } else {
         defaults.removeObject(forKey: "backupFiles")
       }
+      let savedDefaultEncoding = defaults.object(forKey: "defaultEncoding")
+      defaults.set(7, forKey: "defaultEncoding")
+      let encodingTab = selected
+      newTab()
+      guard selected?.doc.format == 7 else { throw Problem("Default document encoding") }
+      if let current = selected {
+        current.dirty = false
+        _ = close(current)
+      }
+      if let encodingTab { select(encodingTab) }
+      if let savedDefaultEncoding {
+        defaults.set(savedDefaultEncoding, forKey: "defaultEncoding")
+      } else {
+        defaults.removeObject(forKey: "defaultEncoding")
+      }
       print("PASS: editor options, trimming, backups and autosave")
       guard NSApp.mainMenu?.items[1].title == local("File"), !local("Compile").isEmpty else {
         throw Problem("Menu resources")

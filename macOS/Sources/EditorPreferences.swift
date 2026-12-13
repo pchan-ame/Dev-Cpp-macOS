@@ -24,6 +24,10 @@ enum EditorPreferences {
     bool("defaultCpp", default: true, in: defaults) ? 0 : 1
   }
 
+  static func defaultEncodingIndex(in defaults: UserDefaults = .standard) -> Int {
+    min(max(integer("defaultEncoding", default: 0, in: defaults), 0), SourceText.formats.count - 1)
+  }
+
   static func autoSaveURL(for file: URL, mode: Int, at date: Date) -> URL? {
     let stamp: String
     switch mode {

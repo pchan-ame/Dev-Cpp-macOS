@@ -9,10 +9,20 @@ struct Problem: LocalizedError {
 
 struct SourceText {
   static let gb = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(0x0632))
+  static let windowsCyrillic = String.Encoding(
+    rawValue: CFStringConvertEncodingToNSStringEncoding(0x0502))
+  static let shiftJIS = String.Encoding(
+    rawValue: CFStringConvertEncodingToNSStringEncoding(0x0A01))
+  static let big5 = String.Encoding(
+    rawValue: CFStringConvertEncodingToNSStringEncoding(0x0A03))
+  static let latin1 = String.Encoding(
+    rawValue: CFStringConvertEncodingToNSStringEncoding(0x0201))
   static let formats: [(String, String.Encoding, [UInt8])] = [
     ("UTF-8", .utf8, []), ("UTF-8 BOM", .utf8, [239, 187, 191]),
     ("UTF-16 LE", .utf16LittleEndian, [255, 254]), ("UTF-16 BE", .utf16BigEndian, [254, 255]),
     ("GB18030", gb, []), ("Windows-1252", .windowsCP1252, []),
+    ("Windows-1251", windowsCyrillic, []), ("Shift-JIS", shiftJIS, []),
+    ("Big5", big5, []), ("ISO-8859-1", latin1, []),
   ]
   var value = ""
   var format = 0
@@ -20,7 +30,8 @@ struct SourceText {
   init(_ text: String = "") { value = text }
   init(data: Data, as forced: Int? = nil) throws {
     let bom = (1...3).first { data.starts(with: Self.formats[$0].2) }
-    for index in forced.map({ [$0] }) ?? bom.map({ [$0] }) ?? [0, 4, 5] {
+    let fallback = [0] + Array(4..<Self.formats.count)
+    for index in forced.map({ [$0] }) ?? bom.map({ [$0] }) ?? fallback {
       let (_, encoding, prefix) = Self.formats[index]
       let bytes = data.dropFirst(data.starts(with: prefix) ? prefix.count : 0)
       guard let s = String(data: bytes, encoding: encoding), s.data(using: encoding) == bytes else {
@@ -154,7 +165,7 @@ struct DevProject {
     document.value = rows.joined(separator: "\n")
   }
   func path(_ raw: String) throws -> URL {
-    let p = raw.replacingOccurrences(of: "\\", with: "/")
+    let p = expandPath(raw)
     guard !p.isEmpty, !p.hasPrefix("//"), p.dropFirst().first != ":" else {
       throw Problem("Remap this Windows path in the project: \(raw)")
     }
@@ -206,6 +217,29 @@ struct DevProject {
     }
     document.value = rows.joined(separator: "\n")
     set("UnitCount", String(current.count - 1))
+  }
+  private func expandPath(_ raw: String) -> String {
+    var value = raw.replacingOccurrences(of: "\\", with: "/")
+    let replacements = [
+      "<PROJECTPATH>": root.path,
+      "<PROJECTFILE>": url.path,
+      "<PROJECTNAME>": name,
+      "<EXENAME>": root.appendingPathComponent(name).path,
+      "<DEFAULT>": FileManager.default.homeDirectoryForCurrentUser.path,
+    ]
+    for (macro, replacement) in replacements {
+      value = value.replacingOccurrences(of: macro, with: replacement)
+    }
+    value = String((value as NSString).expandingTildeInPath)
+    if let regex = try? NSRegularExpression(pattern: #"%([A-Za-z_][A-Za-z0-9_]*)%"#) {
+      let range = value.full
+      for match in regex.matches(in: value, range: range).reversed() {
+        let key = value.ns.substring(with: match.range(at: 1))
+        let replacement = ProcessInfo.processInfo.environment[key] ?? ""
+        value = value.ns.replacingCharacters(in: match.range, with: replacement) as String
+      }
+    }
+    return value
   }
   func save() throws { try document.data().write(to: url, options: .atomic) }
 }

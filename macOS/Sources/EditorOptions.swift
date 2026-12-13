@@ -4,7 +4,7 @@ import AppKit
 extension IDE {
   func editorOptions() {
     let d = defaults
-    let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 520, height: 540))
+    let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 520, height: 590))
     let stack = NSStackView()
     stack.orientation = .vertical
     stack.alignment = .leading
@@ -59,6 +59,11 @@ extension IDE {
     tabWidth.selectItem(withTitle: "\(selectedTabWidth)")
     row("Tab width", tabWidth)
 
+    let defaultEncoding = NSPopUpButton(frame: .zero, pullsDown: false)
+    defaultEncoding.addItems(withTitles: SourceText.formats.map { $0.0 })
+    defaultEncoding.selectItem(at: EditorPreferences.defaultEncodingIndex(in: d))
+    row("Default encoding", defaultEncoding)
+
     stack.addArrangedSubview(NSBox())
     let autoIndent = checkbox("autoIndent", "Auto indent", true)
     let addIndent = checkbox("addIndent", "Indent after brace", true)
@@ -103,6 +108,7 @@ extension IDE {
     d.set(fontMenu.title, forKey: "fontFamily")
     d.set(Int(fontSize.titleOfSelectedItem ?? "14") ?? 14, forKey: "font")
     d.set(Int(tabWidth.titleOfSelectedItem ?? "4") ?? 4, forKey: "tabWidth")
+    d.set(defaultEncoding.indexOfSelectedItem, forKey: "defaultEncoding")
     d.set(autoIndent.state == .on, forKey: "autoIndent")
     d.set(addIndent.state == .on, forKey: "addIndent")
     d.set(useTabs.state == .on, forKey: "useTabs")

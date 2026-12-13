@@ -36,6 +36,63 @@ struct Command {
   }
 }
 
+struct BuildMacros {
+  let root: URL
+  let project: DevProject?
+  let source: URL
+  let executable: URL
+  let sourceList: [URL]
+
+  private var values: [String: String] {
+    let projectName = project?.name ?? source.deletingPathExtension().lastPathComponent
+    let projectFile = project?.url.path ?? ""
+    let projectPath = project?.root.path ?? root.path
+    let executablePath = executable.path
+    let date = DateFormatter()
+    date.locale = .current
+    date.dateStyle = .short
+    let dateTime = DateFormatter()
+    dateTime.locale = .current
+    dateTime.dateStyle = .short
+    dateTime.timeStyle = .short
+    return [
+      "<DEFAULT>": FileManager.default.homeDirectoryForCurrentUser.path,
+      "<DEVCPP>": Bundle.main.bundleURL.path,
+      "<DEVCPPVERSION>": "6.3",
+      "<EXECPATH>": Bundle.main.executableURL?.deletingLastPathComponent().path ?? "",
+      "<DATE>": date.string(from: Date()),
+      "<DATETIME>": dateTime.string(from: Date()),
+      "<INCLUDE>": "/usr/local/include",
+      "<LIB>": "/usr/local/lib",
+      "<EXENAME>": executablePath,
+      "<PROJECTNAME>": projectName,
+      "<PROJECTFILE>": projectFile,
+      "<PROJECTPATH>": projectPath,
+      "<SOURCESPCLIST>": sourceList.map { "\"\($0.path)\"" }.joined(separator: " "),
+      "<SOURCENAME>": source.path,
+      "<WORDXY>": "",
+    ]
+  }
+
+  func expand(_ input: String, source currentSource: URL? = nil) -> String {
+    var result = input
+    var replacements = values
+    if let currentSource { replacements["<SOURCENAME>"] = currentSource.path }
+    for (key, value) in replacements {
+      result = result.replacingOccurrences(of: key, with: value)
+    }
+    guard let regex = try? NSRegularExpression(pattern: #"%([A-Za-z_][A-Za-z0-9_]*)%"#) else {
+      return result
+    }
+    for match in regex.matches(in: result, range: result.full).reversed() {
+      let key = result.ns.substring(with: match.range(at: 1))
+      let value = ProcessInfo.processInfo.environment[key] ?? ""
+      result = result.ns.replacingCharacters(in: match.range, with: value)
+    }
+    return result
+  }
+}
+
 struct Build {
   let root, output, cache, objectRoot: URL
   let kind: Int
@@ -94,6 +151,15 @@ struct Build {
       }
       includesForMakefile = try p.get("MakeIncludes").arguments(list: true).map { try p.path($0).path }
     }
+    let macroSources = (try? project?.units.map { $0.file }) ?? [file]
+    let macros = BuildMacros(
+      root: dir, project: project, source: file,
+      executable: outputDirectory.appendingPathComponent(outputName), sourceList: macroSources)
+    if let p = project {
+      includesForMakefile = try macros.expand(p.get("MakeIncludes")).arguments(list: true).map {
+        try p.path($0).path
+      }
+    }
     self.output = outputDirectory.appendingPathComponent(outputName)
     self.objectRoot = objectsDirectory
     self.customMakefile = custom
@@ -105,15 +171,15 @@ struct Build {
         file: file, cpp: file.pathExtension != "c", compile: true, link: true, priority: 1000,
         overrideBuild: false, buildCommand: "", section: "")
     ]
-    var shared = try flags.arguments()
+    if let p = project { sources = try p.units.sorted { $0.priority < $1.priority } }
+    var shared = try macros.expand(flags).arguments()
     var ld = [String]()
     var objects = [String]()
     var plannedObjects = [URL]()
     if let p = project {
-      sources = try p.units.sorted { $0.priority < $1.priority }
-      parameters = try p.get("CommandLine").arguments()
+      parameters = try macros.expand(p.get("CommandLine")).arguments()
       for key in ["Includes", "Libs", "ObjFiles"] {
-        for path in try p.get(key).arguments(list: true) {
+        for path in try macros.expand(p.get(key)).arguments(list: true) {
           let full = try p.path(path).path
           if key == "Includes" {
             shared += ["-I", full]
@@ -124,7 +190,7 @@ struct Build {
           }
         }
       }
-      ld += try p.get("Linker").arguments()
+      ld += try macros.expand(p.get("Linker")).arguments()
       if p.get("CompilerSettings").contains(where: { $0 != "0" }) {
         warnings.append("Windows compiler set ignored; configure Clang flags in Tools.")
       }
@@ -181,7 +247,7 @@ struct Build {
             icon: iconName, version: version, manifest: manifestName,
             includeVersionHeader: hasVersion).utf8)
         var args = ["-I", buildCache.path]
-        for path in try project.get("ResourceIncludes").arguments(list: true) {
+        for path in try macros.expand(project.get("ResourceIncludes")).arguments(list: true) {
           args += ["-I", try project.path(path).path]
         }
         commands.append(
@@ -196,7 +262,7 @@ struct Build {
         {
           let resourceObject = objectRoot.appendingPathComponent("project_resource.o")
           var args = ["-I", privateResource.deletingLastPathComponent().path]
-          for path in try project.get("ResourceIncludes").arguments(list: true) {
+          for path in try macros.expand(project.get("ResourceIncludes")).arguments(list: true) {
             args += ["-I", try project.path(path).path]
           }
           commands.append(
@@ -215,7 +281,7 @@ struct Build {
         plannedObjects.append(URL(fileURLWithPath: obj))
         var args = ["-I", u.file.deletingLastPathComponent().path]
         if let p = project {
-          for path in try p.get("ResourceIncludes").arguments(list: true) {
+          for path in try macros.expand(p.get("ResourceIncludes")).arguments(list: true) {
             args += ["-I", try p.path(path).path]
           }
         }
@@ -230,7 +296,7 @@ struct Build {
       let language = ["m", "mm"].contains(u.file.pathExtension) ? [] : ["-x", u.cpp ? "c++" : "c"]
       var args = shared + language
       if u.cpp { args.append("-std=c++17") }
-      args += try (project?.get(u.cpp ? "CppCompiler" : "Compiler") ?? "").arguments()
+      args += try macros.expand(project?.get(u.cpp ? "CppCompiler" : "Compiler") ?? "", source: u.file).arguments()
       if u.overrideBuild, !u.buildCommand.trim.isEmpty {
         guard !windows else {
           throw Problem("Custom unit build commands require a Makefile for TDM-GCC builds.")
@@ -246,7 +312,8 @@ struct Build {
             .joined(separator: " ")
         }
         let allObjects = (objects + (u.link ? [obj] : [])).map(makePath).joined(separator: " ")
-        let cFlags = shared + ["-x", "c"] + (try (project?.get("Compiler") ?? "").arguments())
+        let cFlags = shared + ["-x", "c"]
+          + (try macros.expand(project?.get("Compiler") ?? "", source: u.file).arguments())
         let recipe = """
         .PHONY: all
         CPP := '\(NativeTools.cppCompiler)'
@@ -260,7 +327,7 @@ struct Build {
         CXXFLAGS := \(makeArgs(args))
         CFLAGS := \(makeArgs(cFlags))
         all:
-        \(u.buildCommand.split(separator: "\n", omittingEmptySubsequences: false).map { "\t" + $0 }.joined(separator: "\n"))
+        \(macros.expand(u.buildCommand, source: u.file).split(separator: "\n", omittingEmptySubsequences: false).map { "\t" + $0 }.joined(separator: "\n"))
         """
         unitMakefiles[recipeURL] = recipe
         commands.append(Command(NativeTools.make, ["-f", recipeURL.path]))

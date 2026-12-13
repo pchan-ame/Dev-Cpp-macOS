@@ -49,6 +49,12 @@ func test() throws {
     EditorPreferences.defaultLanguageIndex(in: settings) == 0, "Default C++ project language")
   settings.set(false, forKey: "defaultCpp")
   try check(EditorPreferences.defaultLanguageIndex(in: settings) == 1, "Default C project language")
+  settings.set(999, forKey: "defaultEncoding")
+  try check(
+    EditorPreferences.defaultEncodingIndex(in: settings) == SourceText.formats.count - 1,
+    "Default encoding upper limit")
+  settings.set(-1, forKey: "defaultEncoding")
+  try check(EditorPreferences.defaultEncodingIndex(in: settings) == 0, "Default encoding lower limit")
   settings.set(30, forKey: "recentLimit")
   try check(EditorPreferences.recentLimit(in: settings) == 15, "Recent list upper limit")
   settings.set(-4, forKey: "recentLimit")
@@ -230,12 +236,16 @@ func test() throws {
     Command(
       "/usr/bin/clang++", ["-std=c++17", "-fsyntax-only", "-I", dir.path, nestedCompile.path]),
     at: dir)
-  for i in SourceText.formats.indices {
-    var doc = SourceText(i == 5 ? "café\n" : "你好\n")
+  let encodingSamples = [
+    "你好\n", "你好\n", "你好\n", "你好\n", "你好\n", "café\n", "Привет\n", "日本語\n",
+    "繁體中文\n", "café\n",
+  ]
+  for (i, sampleText) in encodingSamples.enumerated() {
+    var doc = SourceText(sampleText)
     doc.format = i
     doc.newline = "\r\n"
     let raw = try doc.data()
-    let decoded = try SourceText(data: raw, as: i == 5 ? i : nil)
+    let decoded = try SourceText(data: raw, as: i >= 4 ? i : nil)
     try check(try decoded.data() == raw && decoded.value == doc.value, "Encoding \(i)")
   }
   var legacy = SourceText("汉字")
@@ -245,6 +255,10 @@ func test() throws {
     throw Problem("Lossy save")
   } catch let error as Problem where error.localizedDescription.contains("UTF-8") {}
   let sample = try DevProject(URL(fileURLWithPath: "../Source/Tests/Project/TestProject.dev"))
+  try check(
+    sample.path("<PROJECTPATH>/中文文件.cpp").path
+      == sample.root.appendingPathComponent("中文文件.cpp").path,
+    "Project path macro expansion")
   var hierarchy = sample
   try check(hierarchy.folders.contains("A1/B/C/D"), "Upstream virtual folder")
   hierarchy.set("Folder", "A1/B/C/D", "Unit1")

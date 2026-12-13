@@ -19,7 +19,7 @@
 - 文件 → 新建 → 项目（File → New → Project）：选择 Hello World 和 C++，保存在新的可写文件夹，按 F11。可在底部 Console 输入并回车，Ctrl+D 结束输入。单个源文件也可直接打开编译。
 - Tools → Compiler Options 可配置原生 C/C++ 编译器、链接器、Make、LLDB、`clangd` 和 macOS `sample` 性能分析器的绝对路径，也可保存额外编译选项。默认值来自系统 Command Line Tools。
 - F4 断点，F5 调试或继续，F6 停止，F7 下一行，F8 进入函数，F9 编译，F10 运行，F11 编译运行，F12 重建。部分键盘需要 Fn。Debug 输入框可用 LLDB 命令，如 `frame variable`、`bt`、`finish` 和 `quit`。断点在启动调试时下发。
-- Tools → Language 可在简体中文、英文间切换。原版菜单和大部分命令采用 Lang/Chinese.lng；部分对话框、工具输出仍是英文。右下角更改保存编码；File → Reopen with Encoding 可指定打开编码。无 BOM 旧编码存在歧义，先确认文本再保存。混合换行符保存后统一为同一种。Clang 默认需要 UTF-8 源码。
+- Tools → Language 可在简体中文、英文间切换。原版菜单和大部分命令采用 Lang/Chinese.lng；部分对话框、工具输出仍是英文。右下角更改保存编码；File → Reopen with Encoding 可指定打开编码。支持 UTF-8、UTF-16、GB18030、Windows-1252/1251、Shift-JIS、Big5 和 ISO-8859-1。无 BOM 旧编码存在歧义，先确认文本再保存。混合换行符保存后统一为同一种。Clang 默认需要 UTF-8 源码。
 - 双击诊断或查找结果跳到源码。编译产物位于工程目录 `.devcpp-mac`。Project → Run Makefile 可显式执行自定义 Makefile。生成的 Makefile 使用本机绝对路径，移动后需重新生成。`Type=1/2/3` 分别生成控制台、静态库、动态库；Windows 路径中的盘符和 UNC 路径需手工改成相对路径。
 
 ## 构建及验证
@@ -39,7 +39,7 @@
 
 ## 已做的检查与证据边界
 
-- 已在 Apple 芯片 Mac 上通过 `make -C macOS test`：UTF-8/UTF-16/GB18030/Windows-1252 样本、拒绝有损保存、上游 TestProject 语法检查、路径含空格和中文的混合 C/C++ 工程、Makefile、静态库与动态库导出、Clang 错误行号、LLDB 断点/变量/单步/继续，以及 `/usr/bin/sample` 原生采样报告。
+- 已在 Apple 芯片 Mac 上通过 `make -C macOS test`：UTF-8/UTF-16/GB18030/Windows-1252/1251、Shift-JIS、Big5、ISO-8859-1 样本、拒绝有损保存、上游 TestProject 语法检查、路径含空格和中文的混合 C/C++ 工程、Makefile、静态库与动态库导出、Clang 错误行号、LLDB 断点/变量/单步/继续，以及 `/usr/bin/sample` 原生采样报告。
 - 本机可选工具链已通过 TDM-GCC 的 Windows Makefile、PE 执行、GDB main 断点和回溯、GPROF 文本报告；原生 `/usr/bin/sample` 采样报告也由自动测试验证。16 个内置模板均以 C++ 模式实例化，抽测 DLL、std::thread、WinAnim 构建并核对位图资源。其余模板未全部执行。上游 StdThread 示例的返回类型、线程 ID 输出及内存释放在生成时调整，原始模板保留。自定义模板保存于 ~/Library/Application Support/DevCpp63/Templates。
 - `make -C macOS packages` 检查测试 DevPak 的递归映射、许可证、缺失文件、卸载与越界路径；另测 .dsp 和 .vcxproj 转换后编译运行，虚拟文件夹及另存工程。`make -C macOS insight` 验证 clangd 对未保存代码的成员补全、声明、定义与类型提示。`make -C macOS smoke` 在中文窗口验证欢迎页、新建与关闭、继承字段、分栏、折叠、编辑、切换标签、设置断点、点击工具栏，编译运行 Hello World，调用 LLDB 并继续到退出，再编译独立的 C 程序测试 TTY、输入、终端尺寸、ANSI 色彩，执行 Profile 动作并生成 sample 报告，并通过系统 ncurses 测试备用屏幕和方向键。GDB 和 GPROF 测试调用相同的工具链命令，未逐个验证所有 GUI 按钮。
 - `Actions.tsv` 从原版 main.dfm 和原生菜单路由产生。151 项中 146 项有原生命令映射，另外 5 项为 3 个未绑定的类浏览器文件夹动作、隐藏的 Donate 和默认禁用的 RunTests。映射表仅记录有无对应命令入口，不说明界面、全部选项或行为等价。尚未完成在真实 Windows 环境逐个功能及截图比对。Universal Binary 的 arm64 和 x86_64 slice 已分别在本机原生与 Rosetta 2 下完成 GUI 冒烟，尚未在实体 Intel Mac 上测试。

@@ -31,7 +31,11 @@ extension IDE {
     return p.runModal() == .OK ? p.url : nil
   }
   func newTab(_ text: SourceText = SourceText(), file: URL? = nil) {
-    let t = Tab(text, file)
+    var source = text
+    if file == nil, source.value.isEmpty {
+      source.format = EditorPreferences.defaultEncodingIndex(in: defaults)
+    }
+    let t = Tab(source, file)
     t.text.backgroundColor = theme
     t.scroll.backgroundColor = theme
     tabs.append(t)
