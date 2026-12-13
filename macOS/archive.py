@@ -4,10 +4,13 @@ from zipfile import ZipFile, ZIP_DEFLATED
 import subprocess, sys
 
 root = Path(__file__).resolve().parents[1]
-baseline = '26c14f051c7a51a276079e0c9c557e83cb0aa1d2'
 archive = Path(sys.argv[1]).resolve()
 if (root/'.git').exists():
-    subprocess.run(['git','archive','--format=zip','--prefix=DevCpp/','-o',archive,baseline],cwd=root,check=True)
+    # Read tracked paths from Git to preserve case-only aliases on APFS.
+    # HEAD also works in shallow clones and with either Git object format.
+    subprocess.run(['git', 'archive', '--format=zip', '--prefix=DevCpp/',
+                    '-o', archive, 'HEAD', '--', '.', ':(exclude)macOS'],
+                   cwd=root, check=True)
     sources = root/'macOS'
 else:
     sources = root
@@ -17,8 +20,7 @@ with ZipFile(archive,'a',compression=ZIP_DEFLATED) as z:
             continue
         z.write(f,'DevCpp/'+str(f.relative_to(root)))
 
-# git archive uses the upstream commit for the original source tree. Replace
-# its READMEs with the port overview and retain the upstream README separately.
+# Include the current READMEs exactly once, including the Windows original.
 updated = archive.with_suffix(archive.suffix + '.updated')
 with ZipFile(archive, 'r') as old, ZipFile(updated, 'w', compression=ZIP_DEFLATED) as new:
     for item in old.infolist():
