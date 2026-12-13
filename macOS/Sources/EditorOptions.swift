@@ -127,12 +127,7 @@ extension IDE {
     let font = EditorPreferences.font(in: defaults)
     let style = EditorPreferences.paragraphStyle(for: font, in: defaults)
     for tab in tabs {
-      tab.text.font = font
-      tab.text.defaultParagraphStyle = style
-      if tab.text.string.ns.length > 0 {
-        tab.text.textStorage?.addAttributes(
-          [.font: font, .paragraphStyle: style], range: tab.text.string.full)
-      }
+      tab.text.applyTextStyle(font: font, paragraph: style)
       tab.refresh()
       tab.gutter.needsDisplay = true
     }

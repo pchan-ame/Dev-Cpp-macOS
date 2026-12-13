@@ -62,40 +62,33 @@ enum EditorPreferences {
     let last = lastCodeCharacter(in: line)
     let opensBlock = addIndent && (last == "{" || (last == ":" && isLabel(line)))
     guard opensBlock else { return prefix }
-    return prefix + indentationUnit(useTabs: useTabs, tabWidth: tabWidth)
+    let width = min(max(tabWidth, 1), 16)
+    // A tab after a partial space indent would advance less than one level.
+    let aligned = prefix.reversed().prefix { $0 == " " }.count % width == 0
+    return prefix + indentationUnit(useTabs: useTabs && aligned, tabWidth: width)
   }
 
   static func newlineInsertion(
     before: String, after: String, autoIndent: Bool, addIndent: Bool, useTabs: Bool,
     tabWidth: Int
   ) -> NewlineInsertion {
-    let width = min(max(tabWidth, 1), 16)
     let newline = before.ns.range(of: "\n", options: .backwards)
     let lineStart = newline.location == NSNotFound ? 0 : NSMaxRange(newline)
     let currentLine = before.ns.substring(from: lineStart)
-    let baseIndent = autoIndent
-      ? String(currentLine.prefix { $0 == " " || $0 == "\t" }) : ""
-    let insertionRange = NSRange(location: before.ns.length, length: 0)
-    let last = lastCodeCharacter(in: currentLine)
-    let next = after.first(where: { !$0.isWhitespace })
-    let unit = indentationUnit(useTabs: useTabs, tabWidth: width)
-    let innerIndent = autoIndent && addIndent && last == "{" ? baseIndent + unit : baseIndent
-
-    if last == "{", next == "}", autoIndent {
-      let text = "\n" + innerIndent + "\n" + baseIndent
-      return NewlineInsertion(
-        replacementRange: insertionRange, text: text,
-        cursorOffset: 1 + innerIndent.utf16.count)
+    var insertionRange = NSRange(location: before.ns.length, length: 0)
+    let indent = indentation(
+      before: currentLine, autoIndent: autoIndent, addIndent: addIndent, useTabs: useTabs,
+      tabWidth: tabWidth)
+    var text = "\n" + indent
+    let cursorOffset = text.utf16.count
+    // Split only a same-line brace pair. Leave a closing brace on its own line alone.
+    let gap = after.prefix { $0 == " " || $0 == "\t" }
+    if autoIndent, after[gap.endIndex...].first == "}", lastCodeCharacter(in: currentLine) == "{" {
+      insertionRange.length = gap.utf16.count
+      text += "\n" + currentLine.prefix { $0 == " " || $0 == "\t" }
     }
-
-    let indent = autoIndent
-      ? indentation(
-        before: currentLine, autoIndent: true, addIndent: addIndent, useTabs: useTabs,
-        tabWidth: width)
-      : ""
-    let text = "\n" + indent
     return NewlineInsertion(
-      replacementRange: insertionRange, text: text, cursorOffset: text.utf16.count)
+      replacementRange: insertionRange, text: text, cursorOffset: cursorOffset)
   }
 
   static func dedentedIndentation(_ indent: String, useTabs: Bool, tabWidth: Int) -> String {

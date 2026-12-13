@@ -50,6 +50,17 @@ class CodeView: NSTextView {
   var zoomFont: ((Int) -> Void)?
   private var magnificationRemainder: CGFloat = 0
 
+  func applyTextStyle(font: NSFont, paragraph: NSParagraphStyle) {
+    self.font = font
+    defaultParagraphStyle = paragraph
+    let attributes: [NSAttributedString.Key: Any] = [.font: font, .paragraphStyle: paragraph]
+    if let storage = textStorage, storage.length > 0 {
+      storage.addAttributes(attributes, range: NSRange(location: 0, length: storage.length))
+    }
+    // Plain NSTextView otherwise uses the system tab stops for newly typed lines.
+    typingAttributes.merge(attributes) { _, new in new }
+  }
+
   private let pairs: [Character: Character] = [
     "{": "}", "[": "]", "(": ")", "\"": "\"", "'": "'",
   ]
@@ -83,7 +94,7 @@ class CodeView: NSTextView {
       useTabs: EditorPreferences.bool("useTabs", default: true, in: defaults),
       tabWidth: EditorPreferences.integer("tabWidth", default: 4, in: defaults))
     var replacement = edit.replacementRange
-    replacement.length = r.length
+    replacement.length += r.length
     super.insertText(edit.text, replacementRange: replacement)
     setSelectedRange(NSRange(
       location: replacement.location + edit.cursorOffset, length: 0))
@@ -294,9 +305,6 @@ class Tab: NSObject, NSTextViewDelegate {
     text.insertionPointColor = .white
     text.textColor = ink
     text.textContainerInset = NSSize(width: 4, height: 6)
-    text.font = EditorPreferences.font(in: UserDefaults.standard)
-    text.defaultParagraphStyle = EditorPreferences.paragraphStyle(
-      for: text.font!, in: UserDefaults.standard)
     text.isHorizontallyResizable = true
     text.isVerticallyResizable = true
     text.maxSize = NSSize(width: 1_000_000, height: 10_000_000)
@@ -304,6 +312,8 @@ class Tab: NSObject, NSTextViewDelegate {
     text.textContainer?.containerSize = text.maxSize
     text.autoresizingMask = [.width]
     text.string = source.value
+    let font = EditorPreferences.font()
+    text.applyTextStyle(font: font, paragraph: EditorPreferences.paragraphStyle(for: font))
     scroll.hasVerticalScroller = true
     scroll.hasHorizontalScroller = true
     scroll.documentView = text

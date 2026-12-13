@@ -35,6 +35,19 @@ func test() throws {
     before: "int main(){\n\tif (ready) {", after: "}", autoIndent: true, addIndent: true,
     useTabs: true, tabWidth: 4)
   try check(nestedBreak.text == "\n\t\t\n\t", "Nested pair indentation and outdent")
+  let spacedPair = EditorPreferences.newlineInsertion(
+    before: "  for (;;) {", after: "  }", autoIndent: true, addIndent: true,
+    useTabs: true, tabWidth: 4)
+  try check(
+    spacedPair.text == "\n      \n  " && spacedPair.cursorOffset == 7
+      && spacedPair.replacementRange.length == 2,
+    "Partial indent gains a full level and whitespace inside a brace pair is replaced")
+  let multiline = EditorPreferences.newlineInsertion(
+    before: "\tif (ok) {", after: "\n\t}", autoIndent: true, addIndent: true,
+    useTabs: true, tabWidth: 4)
+  try check(
+    multiline.text == "\n\t\t" && multiline.replacementRange.length == 0,
+    "An existing closing line is not split twice")
   let commentedBrace = EditorPreferences.newlineInsertion(
     before: "void f() { // {", after: "", autoIndent: true, addIndent: true, useTabs: false,
     tabWidth: 2)

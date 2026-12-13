@@ -206,7 +206,7 @@ extension IDE {
   }
 
   func editorInputSmoke() throws {
-    let saved = ["autoIndent", "addIndent", "useTabs", "tabWidth"].map {
+    let saved = ["autoIndent", "addIndent", "useTabs", "tabWidth", "font"].map {
       ($0, defaults.object(forKey: $0))
     }
     defer {
@@ -218,6 +218,8 @@ extension IDE {
     defaults.set(true, forKey: "addIndent")
     defaults.set(true, forKey: "useTabs")
     defaults.set(4, forKey: "tabWidth")
+    defaults.set(19, forKey: "font")
+    try nestedIndentSmoke()
 
     for (opener, pair) in [("{", "{}"), ("[", "[]"), ("(", "()"), ("\"", "\"\""), ("'", "''")] {
       let editor = CodeView(frame: NSRect(x: 0, y: 0, width: 300, height: 120))
@@ -246,6 +248,43 @@ extension IDE {
     zoom.accumulateMagnification(0.08)
     guard zoomSteps == 2 else { throw Problem("Trackpad magnification font zoom") }
     print("PASS: paired delimiters, brace indentation, shift-scroll and pinch zoom")
+  }
+
+  private func nestedIndentSmoke() throws {
+    // Start with four literal spaces, then create two nested blocks using the editor.
+    let tab = Tab(SourceText("int main(){\n    for (;;)\n    return 0;\n}"), nil)
+    let view = tab.text
+    view.setSelectedRange(NSRange(location: NSMaxRange(view.string.ns.range(of: "for (;;)")), length: 0))
+    for body in ["for (;;)", "if (ready)"] {
+      view.insertText("{", replacementRange: view.selectedRange())
+      view.insertNewline(nil)
+      view.insertText(body, replacementRange: view.selectedRange())
+    }
+    let expected = "int main(){\n    for (;;){\n    \tfor (;;){\n    \t\tif (ready)\n    \t}\n    }\n    return 0;\n}"
+    guard view.string == expected, let layout = view.layoutManager, let container = view.textContainer else {
+      throw Problem("Nested loop text or closing brace alignment")
+    }
+    for size in [19, 24] {
+      if size != 19 {
+        defaults.set(size, forKey: "font")
+        let font = EditorPreferences.font()
+        view.applyTextStyle(font: font, paragraph: EditorPreferences.paragraphStyle(for: font))
+      }
+      layout.ensureLayout(for: container)
+      let interval = ("    " as NSString).size(withAttributes: [.font: view.font!]).width
+      func x(_ index: Int) -> CGFloat {
+        layout.location(forGlyphAt: layout.glyphIndexForCharacter(at: index)).x
+      }
+      let levels = [0, 1, 2, 3, 2, 1, 1, 0]
+      for (row, level) in levels.enumerated() {
+        let start = tab.lineStarts[row]
+        let offset = view.string.ns.substring(from: start).prefix { $0 == " " || $0 == "\t" }.count
+        guard abs(x(start + offset) - x(0) - CGFloat(level) * interval) < 0.5 else {
+          throw Problem("Incorrect visual tab width at line \(row + 1), font \(size)")
+        }
+      }
+    }
+    print("PASS: mixed spaces and tabs align at nested loop levels before and after zoom")
   }
 
   func shiftClickHeaderSmoke(restore original: Tab) throws {
