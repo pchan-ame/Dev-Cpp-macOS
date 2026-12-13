@@ -201,8 +201,27 @@ extension IDE {
         let compile = bar.subviews.first(where: { $0.identifier?.rawValue == "CompRun" })
           as? NSButton
       else { throw Problem("Missing compile and run button") }
-      compile.performClick(nil)
+      try withUnrelatedDraft { compile.performClick(nil) }
     }
+  }
+
+  private func withUnrelatedDraft(_ startBuild: () -> Void) throws {
+    guard let source = selected, let file = source.url else { throw Problem("Missing build input") }
+    source.text.insertText("\n// edited before build\n", replacementRange: NSRange(
+      location: source.text.string.ns.length, length: 0))
+    newTab()
+    guard let draft = selected, draft !== source else { throw Problem("Missing untitled tab") }
+    let content = "// unfinished draft"
+    draft.text.insertText(content, replacementRange: draft.text.selectedRange())
+    select(source)
+    startBuild()
+    guard selected === source, !source.dirty,
+      try String(contentsOf: file, encoding: .utf8).contains("// edited before build"),
+      draft.url == nil, draft.dirty, draft.text.string == content
+    else { throw Problem("Compile must save the active input and preserve the unrelated draft") }
+    draft.dirty = false
+    _ = close(draft)
+    print("PASS: \(project == nil ? "single-file" : "project") compile leaves untitled draft untouched")
   }
 
   func editorInputSmoke() throws {
@@ -515,7 +534,7 @@ extension IDE {
           "#include <stdio.h>\n#include <unistd.h>\n#include <sys/ioctl.h>\nint main(void){ struct winsize w; if(!isatty(0)||!isatty(1)||ioctl(1,TIOCGWINSZ,&w)!=0||!w.ws_row||!w.ws_col)return 2; printf(\"Terminal size: %u x %u\\nEnter value: \" ,w.ws_row,w.ws_col); int n; if(scanf(\"%d\",&n)!=1)return 1; if(ioctl(1,TIOCGWINSZ,&w)!=0)return 3; printf(\"\\033[31mHello world! %d · TTY after %u x %u\\033[0m\\n\",n+1,w.ws_row,w.ws_col); return 0; }"
           .write(to: src, atomically: true, encoding: .utf8)
         try open(src)
-        performAction("CompRun")
+        try withUnrelatedDraft { performAction("CompRun") }
       }
       return
     }

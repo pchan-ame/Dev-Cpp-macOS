@@ -268,19 +268,36 @@ extension IDE {
     window.makeFirstResponder(input)
 
   }
+  // An untitled tab needs a destination only when it is itself the build target.
+  private func saveBuildInputs(for target: DevProject?) throws -> URL? {
+    guard let target else {
+      guard let tab = selected else { throw Problem("Open a file or project.") }
+      if tab.dirty || tab.url == nil {
+        guard try save(tab) else { return nil }
+      }
+      return tab.url
+    }
+    let members = Set(try target.units.map { $0.file.standardizedFileURL.path })
+    for tab in tabs where tab.dirty {
+      guard let path = tab.url?.standardizedFileURL.path, members.contains(path) else { continue }
+      guard try save(tab) else { return nil }
+    }
+    if let file = selected?.url, members.contains(file.standardizedFileURL.path) { return file }
+    return target.url
+  }
+
   func build(_ action: String) throws {
     if action == "Debug" && debugMode {
       try debugCommand("continue")
       return
     }
     guard runner == nil else { throw Problem("Stop the current task first (F6).") }
-    guard try saveAll() else { return }
-    if project == nil && selected?.url == nil, let t = selected, try !save(t) { return }
-    guard let file = selected?.url ?? project?.url else { throw Problem("Open a file or project.") }
+    let target = action == "SyntaxCheckFile" ? nil : project
+    guard let file = try saveBuildInputs(for: target) else { return }
     let windows = compiler.indexOfSelectedItem >= 2
 
     var b = try Build(
-      file: file, project: action == "SyntaxCheckFile" ? nil : project,
+      file: file, project: target,
       debug: action == "Debug" || compiler.indexOfSelectedItem % 2 == 0,
       syntax: action.hasPrefix("SyntaxCheck"), flags: defaults.string(forKey: "flags") ?? "",
       windows: windows, profile: action == "Profile")
