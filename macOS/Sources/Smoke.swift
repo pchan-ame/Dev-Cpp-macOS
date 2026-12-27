@@ -152,6 +152,7 @@ extension IDE {
       }
       performAction("NewSource")
       guard let scratch = selected, scratch !== tab else { throw Problem("New tab") }
+      try commentShortcutSmoke(scratch.text)
       scratch.text.insertText("// 你好\n", replacementRange: NSRange(location: 0, length: 0))
       guard scratch.dirty, scratch.lineStarts.count == 2 else { throw Problem("Edit event") }
       scratch.text.insertText(
@@ -203,6 +204,43 @@ extension IDE {
       else { throw Problem("Missing compile and run button") }
       try withUnrelatedDraft { compile.performClick(nil) }
     }
+  }
+
+  private func commentShortcutSmoke(_ view: CodeView) throws {
+    guard window.makeFirstResponder(view) else { throw Problem("Editor focus for Shift+/") }
+    func pressSlash(repeated: Bool = false) throws {
+      guard let event = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [.shift],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+        context: nil, characters: "?", charactersIgnoringModifiers: "?", isARepeat: repeated,
+        keyCode: 44)
+      else { throw Problem("Cannot create Shift+/ event") }
+      window.sendEvent(event)
+    }
+    let prefix = "int main(){\n"
+    let block = "\t// 原注释 🧪\n    cin >> n;\n\n\t \n\t\tfor (;;) {}\n"
+    let suffix = "    return 0;\n}"
+    let original = prefix + block + suffix
+    view.insertText(original, replacementRange: view.string.full)
+    // Start partway through the first line, ending at column zero of the next statement.
+    view.setSelectedRange(NSRange(location: prefix.ns.length + 2, length: block.ns.length - 2))
+    try pressSlash()
+    let commented = "\t// // 原注释 🧪\n    // cin >> n;\n\n\t \n\t\t// for (;;) {}\n"
+    try pressSlash(repeated: true)
+    guard view.string == prefix + commented + suffix,
+      view.string.ns.substring(with: view.selectedRange()) == commented
+    else { throw Problem("Shift+/ must comment exactly the selected lines") }
+    try pressSlash()
+    guard view.string == original else { throw Problem("Shift+/ must restore the original code") }
+    view.setSelectedRange(NSRange(location: view.string.ns.length, length: 0))
+    try pressSlash()
+    guard view.string == original + "?" else { throw Problem("Shift+/ without selection") }
+    view.insertText("// {", replacementRange: view.string.full)
+    view.setSelectedRange(view.string.full)
+    try pressSlash()
+    guard view.string == "{" else { throw Problem("Uncommenting must not insert a closing brace") }
+    view.insertText("", replacementRange: view.string.full)
+    print("PASS: Shift+/ comments and restores selected lines, preserves normal question marks")
   }
 
   private func withUnrelatedDraft(_ startBuild: () -> Void) throws {

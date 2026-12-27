@@ -69,6 +69,43 @@ class CodeView: NSTextView {
     requested.location == NSNotFound ? selectedRange() : requested
   }
 
+  override func keyDown(with event: NSEvent) {
+    let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+    if modifiers == .shift, isEditable, !hasMarkedText(), selectedRange().length > 0,
+      event.characters(byApplyingModifiers: []) == "/" || event.charactersIgnoringModifiers == "/"
+        || (event.keyCode == 44 && ["?", "？"].contains(event.characters ?? ""))
+    {
+      if !event.isARepeat { commentLines() }
+      return
+    }
+    super.keyDown(with: event)
+  }
+
+  // A mixed selection gets one new layer, including lines that were already comments.
+  // Toggling again removes just that layer and restores the original indentation.
+  func commentLines(uncomment: Bool? = nil) {
+    guard isEditable else { return }
+    let source = string.ns
+    let range = source.lineRange(for: selectedRange())
+    let lines = source.substring(with: range).components(separatedBy: "\n")
+    let remove = uncomment ?? lines.allSatisfy { line in
+      let body = line.drop(while: { $0 == " " || $0 == "\t" })
+      return body.isEmpty || body.hasPrefix("//")
+    }
+    let replacement = lines.map { line -> String in
+      let indent = line.prefix { $0 == " " || $0 == "\t" }
+      let body = line[indent.endIndex...]
+      if body.isEmpty { return line }
+      if !remove { return String(indent) + "// " + body }
+      guard body.hasPrefix("//") else { return line }
+      return String(indent) + body.dropFirst(body.hasPrefix("// ") ? 3 : 2)
+    }.joined(separator: "\n")
+    guard replacement != source.substring(with: range) else { return }
+    // Bypass delimiter pairing even if uncommenting leaves just a single brace.
+    super.insertText(replacement, replacementRange: range)
+    setSelectedRange(NSRange(location: range.location, length: replacement.utf16.count))
+  }
+
   override func mouseDown(with event: NSEvent) {
     if event.modifierFlags.contains(.shift), let openShiftClickedInclude {
       let point = convert(event.locationInWindow, from: nil)

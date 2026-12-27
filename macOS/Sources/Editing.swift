@@ -112,21 +112,16 @@ extension IDE {
       replace(
         str.hasPrefix("/*") && str.hasSuffix("*/")
           ? String(str.dropFirst(2).dropLast(2)) : "/*\(str)*/", selection)
-    case "Comment", "Uncomment", "ToggleComment", "Indent", "Unindent":
-      let uncomment = key == "Uncomment" || (key == "ToggleComment" && lines.trim.hasPrefix("//"))
+    case "Comment": view.commentLines(uncomment: false)
+    case "Uncomment": view.commentLines(uncomment: true)
+    case "ToggleComment": view.commentLines()
+    case "Indent", "Unindent":
       let str = lines.components(separatedBy: "\n").map { row -> String in
         if row.isEmpty { return row }
         if key == "Indent" { return "\t" + row }
-        if key == "Unindent" {
-          return String(
-            row.dropFirst(
-              row.hasPrefix("\t") ? 1 : row.prefix(4).prefix(while: { $0 == " " }).count))
-        }
-        if uncomment {
-          return row.replacingOccurrences(
-            of: #"^(\s*)// ?"#, with: "$1", options: .regularExpression)
-        }
-        return "// " + row
+        return String(
+          row.dropFirst(
+            row.hasPrefix("\t") ? 1 : row.prefix(4).prefix(while: { $0 == " " }).count))
       }.joined(separator: "\n")
       replace(str, range)
       view.setSelectedRange(NSRange(location: range.location, length: str.ns.length))
