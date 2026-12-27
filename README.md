@@ -1,59 +1,52 @@
 # Dev-C++ for macOS
 
-English | [简体中文](README.zh-CN.md)
+[下载最新版 DMG](https://github.com/pchan-ame/Dev-Cpp-macOS/releases/latest) · [使用说明](README.zh-CN.md) · [English](#english)
 
-Embarcadero Dev-C++ 6.3 was made for Windows. This repository adds an unofficial native macOS port, built with Swift and AppKit. It keeps the familiar project format and workflow where practical, while using macOS tools such as Clang and LLDB.
+在 Mac 上写一道 C++ 题，建个 `main.cpp`，写完按 F11，跟以前在 Windows 上用 Dev-C++ 一样。不用先建个工程。
 
-The port is usable for editing, building, and debugging C and C++ projects, but it is still a work in progress. Some Windows features and parts of the original interface are not available yet.
+这是 Embarcadero Dev-C++ 6.3 的非官方 macOS 版。界面用 Swift 和 AppKit 重写，编译和调试用的是 Mac 上的 Clang 和 LLDB。写普通的 C/C++ 程序不用装 Wine。
 
-## Install
+## 装好以后，先跑个程序
 
-Download the DMG from the repository's Releases page, open it, and run `Dev-C++-6.3-macOS.pkg`. The installer places the app in `/Applications`.
+需要 macOS 13 或更高版本。Intel 和 Apple 芯片的 Mac 下载同一个 `.dmg` 就行。打开它，双击里面的 `.pkg`，装完到「应用程序」里找 Dev-C++。应用还没经过 Apple 公证，首次打开时系统可能会提示。
 
-- macOS 13 or later
-- Universal app for Apple silicon and Intel
-- The app is ad hoc signed and not notarized by Apple, so macOS may show a security warning the first time it opens
-- Building and debugging require Apple's Command Line Tools. Install them with `xcode-select --install` if needed
+如果这台 Mac 上还没装过命令行开发工具，先在终端里运行一次 `xcode-select --install`，等它装完。
 
-The universal app has been tested on Apple silicon, including an x86_64 smoke test through Rosetta. It has not yet been tested on a physical Intel Mac.
+新建一个文件，保存为 `main.cpp`，试试这几行：
 
-## Using the IDE
+```cpp
+#include <iostream>
 
-Open a `.dev` project or a C/C++ source file, then use **Compile and Run** (F11). Native executables are written beside the active source file unless the project specifies an `ExeOutput` directory. Build intermediates stay under `.devcpp-mac`.
-
-Programs launched from the IDE run in its Console panel. The panel keeps the program output and shows the elapsed time and return value when the program exits. Double-clicking the generated command-line executable in Finder opens it in macOS Terminal instead. Terminal adds its own login and session messages, which do not come from the program.
-
-Current macOS features include:
-
-- C and C++ builds with Clang and debugging with LLDB
-- `.dev` project files and common project settings
-- An integrated console with standard input, ANSI colors, and terminal-style programs
-- Header navigation with Shift-click, paired brackets, automatic indentation, and editor zoom
-- Partial import support for Visual Studio and Code::Blocks project files
-
-The Windows toolchain is optional and is not included in the DMG. Some Windows targets can be built with TDM-GCC and Wine after setting them up separately.
-
-## Build and test from source
-
-Install Apple's Command Line Tools and Python 3, then run these commands from the project folder:
-
-```sh
-make -C macOS
-make -C macOS test
-make -C macOS smoke
-make -C macOS verify
+int main() {
+    int a, b;
+    std::cin >> a >> b;
+    std::cout << a + b << '\n';
+    return 0;
+}
 ```
 
-`verify` creates and checks the DMG and runs the GUI smoke tests. It needs an active macOS desktop session.
+按 **F11**（编译运行），在下方的控制台输入 `1 2`，回车。看到 `3` 就跑通了。下面还会显示运行时间和返回值，窗口不会一闪就关。
 
-## Known gaps
+打开 `main.cpp` 所在的文件夹，还会看到一个叫 `main` 的文件。这就是刚编译出来的程序，Mac 上没有 `.exe` 后缀。
 
-This is an independent macOS implementation, not a feature-complete port of the Windows IDE. AppKit controls and window behavior differ from VCL. The native debugger is LLDB, and some Windows-specific project formats, tools, and UI features are only partly supported. The included `macOS/PORTING.md` has a more detailed feature list and test notes.
+## 从 Windows 复制过来的代码能直接跑吗？
 
-If you report a problem, please include your macOS version, whether you use Apple silicon or Intel, and the relevant build or Console output. A screenshot helps with interface issues.
+上面这样的代码可以。要是第一行就写了 `#include <windows.h>`，就得看看后面用到了哪些 Windows API，再换成 Mac 上能用的写法。刷题常用的 `bits/stdc++.h` 也不是标准头文件，Apple Clang 默认不带。比如上面的程序只需要 `iostream`。
 
-## License and credits
+旧的 `.dev` 工程可以直接打开，不过有些 Windows 工程设置还用不了。遇到问题可以看看[使用说明](README.zh-CN.md)，或带上能复现问题的代码和报错来[提 Issue](https://github.com/pchan-ame/Dev-Cpp-macOS/issues)。
 
-The original Dev-C++ project is distributed under GPL v2. New macOS port code is marked GPL-2.0-or-later. Third-party components retain their own licenses and notices. See `LICENSE`, `COPYING.txt`, and the relevant directories for details.
+## 自己编译
 
-This is an unofficial community port of Embarcadero Dev-C++, which follows the Bloodshed and Orwell Dev-C++ projects. The original Windows README and its feature history are kept in [`README-Windows.md`](README-Windows.md).
+装好命令行开发工具和 Python 3，在仓库根目录运行 `make -C macOS`。编译好的应用在 `macOS/build/Dev-C++.app`。测试和打包命令见[这里](README.zh-CN.md#测试和打包)。
+
+## English
+
+This is an unofficial macOS port of Embarcadero Dev-C++ 6.3. [Download the DMG](https://github.com/pchan-ame/Dev-Cpp-macOS/releases/latest) and run the PKG inside. The same installer works on Apple silicon and Intel Macs running macOS 13 or later. The app is ad hoc signed and has not been notarized by Apple.
+
+Install Apple’s Command Line Tools with `xcode-select --install`. Save the example above as `main.cpp`, press **F11**, then type `1 2` in the console and press Return. You should see `3`. Look for the executable `main` next to your source file.
+
+The editor uses Swift and AppKit, with Clang and LLDB for native builds. Some Windows project settings and tools are unsupported. See [porting notes](macOS/PORTING.md) for details. To build from source, install Python 3 and run `make -C macOS` from the repository root.
+
+## 许可与致谢 / License
+
+Dev-C++ 源自 Bloodshed 和 Orwell Dev-C++。这里保留了 [Embarcadero 版原始说明](README-Windows.md)。原项目采用 GPL v2，新增的 macOS 代码采用 GPL-2.0-or-later。第三方组件保留各自的许可和版权声明，详见 [LICENSE](LICENSE)、[COPYING.txt](COPYING.txt) 和各组件目录。

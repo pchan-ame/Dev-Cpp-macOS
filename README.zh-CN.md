@@ -1,59 +1,47 @@
-# macOS 版 Dev-C++
+# 在 Mac 上用 Dev-C++
 
-[English](README.md) | 简体中文
+[返回首页](README.md) · [English](README.md#english) · [下载安装包](https://github.com/pchan-ame/Dev-Cpp-macOS/releases/latest)
 
-Embarcadero Dev-C++ 6.3 原本面向 Windows。本仓库提供一个非官方的 macOS 原生移植版，使用 Swift 和 AppKit 编写。它尽量沿用熟悉的工程格式和操作方式，同时使用 Clang、LLDB 等 macOS 工具。
+第一次用的话，跟着[首页的例子](README.md)跑一遍就行。这里记几个从 Windows 换到 Mac 以后容易碰到的问题。
 
-目前可以用它编辑、编译和调试 C/C++ 工程，移植工作仍在继续。部分 Windows 功能和界面细节尚未实现。
+## 写代码时常用的几个操作
 
-## 安装
+- **F11** 编译运行。如果按了以后桌面上的窗口都让开了，试试 **Fn + F11**，或者直接点工具栏里的「编译运行」。
+- **Shift + 单击** `#include <iostream>` 里的 `iostream`，可以在新标签页里看头文件。
+- 选中几行代码，按 **Shift + /**，每行前面就会加上 `//`。再按一次去掉。空行会留着，原来的缩进也不会变。
+- 按住 **Shift** 滚动鼠标滚轮，或者在触控板上双指捏合，可以调整编辑器字号。
 
-从仓库的 Releases 页面下载 DMG，打开后运行 `Dev-C++-6.3-macOS.pkg`。安装器会将应用安装到 `/Applications`。
+同时打开好几个文件时，先点到想运行的那个标签页。编译单个文件时，旁边新建的草稿不用保存。编译工程时，工程里的改动会一起保存。
 
-- 需要 macOS 13 或更新版本
-- 一个通用应用同时包含 Apple 芯片和 Intel 架构
-- 应用使用 ad hoc 签名，尚未经过 Apple 公证。首次打开时 macOS 可能会显示安全提示
-- 编译和调试需要 Apple Command Line Tools。尚未安装时可运行 `xcode-select --install`
+## 程序跑完了，文件在哪里？
 
-目前已在 Apple 芯片 Mac 上测试，也通过了 Rosetta 下的 x86_64 冒烟测试。还没有在实体 Intel Mac 上测试。
+比如你把源码存成了 `~/Desktop/练习/sum.cpp`，编译后，同一个文件夹里会多出一个 `sum`。如果用的是 `.dev` 工程，先看看工程有没有设置 `ExeOutput`。编译过程中产生的中间文件放在 `.devcpp-mac` 里。
 
-## 使用
+在 Dev-C++ 里按 F11，程序在下方的控制台里运行，可以直接输入数据。运行结束后，输出、耗时和返回值都留在原地。
 
-打开 `.dev` 工程或 C/C++ 源文件，然后选择“编译运行”（F11）。原生可执行文件默认生成在当前源文件所在目录。工程中设置了 `ExeOutput` 时会使用该目录。中间文件保存在 `.devcpp-mac` 下。
+在 Finder 里双击 `sum`，打开的则是系统自带的「终端」。开头的 `Last login` 和最后的 `Saving session` 是终端打印的，不用回去找是哪行 `cout` 写的。
 
-从 IDE 启动的程序会在内嵌 Console 中运行。程序结束后，Console 会保留输出并显示耗时和返回值。如果在 Finder 中双击生成的命令行可执行文件，macOS 会用 Terminal 打开它，登录和会话提示由 Terminal 显示，并非程序输出。
+## 以前的工程还能打开吗？
 
-当前 macOS 版包含这些功能：
+可以先打开 `.dev` 试试。常用设置能读出来，但原来指向 `C:\` 的路径、Windows 专用的库和编译参数需要自己检查。Visual Studio 和 Code::Blocks 工程也能导入一部分设置。
 
-- 使用 Clang 编译 C/C++，使用 LLDB 调试
-- 打开 `.dev` 工程并读取常用工程设置
-- 内嵌控制台，支持标准输入、ANSI 颜色和终端类程序
-- Shift+点击头文件跳转、括号自动配对、自动缩进和编辑器缩放
-- 部分导入 Visual Studio 和 Code::Blocks 工程
+Mac 版用 Clang 编译、LLDB 调试。要生成 Windows 程序，可以另外配置 TDM-GCC 和 Wine，目前只支持部分目标，安装包里没带这两样东西。具体支持到哪一步，见[移植记录](macOS/PORTING.md)。
 
-DMG 不包含 Windows 编译器。完成单独配置后，可使用 TDM-GCC 和 Wine 构建部分 Windows 目标。
+## 测试和打包
 
-## 从源码构建和测试
-
-需要 Apple Command Line Tools 和 Python 3。在项目目录中运行：
+装好 Apple 命令行开发工具和 Python 3，在仓库根目录按需运行：
 
 ```sh
-make -C macOS
-make -C macOS test
-make -C macOS smoke
-make -C macOS verify
+make -C macOS          # 编译应用
+make -C macOS test     # 跑自动化测试
+make -C macOS smoke    # 打开编辑器，试跑示例工程
+make -C macOS verify   # 生成 DMG，解开安装包，检查里面的应用并跑界面测试
 ```
 
-`verify` 会创建并检查 DMG，也会运行 GUI 冒烟测试，因此需要处于 macOS 图形桌面会话中。
+后两条会打开窗口，需要在登录后的 Mac 桌面上运行。打好的 `Dev-C++-6.3-macOS.dmg` 在仓库根目录。
 
-## 尚存差异
+目前在 Apple 芯片的 Mac 上做过测试，Intel 版通过 Rosetta 运行，还没在 Intel 真机上测过。
 
-macOS 版是独立实现，功能还没有与 Windows 版完全一致。AppKit 的控件和窗口行为与 VCL 不同；原生调试器使用 LLDB，部分 Windows 工程格式、工具和界面功能也只支持了一部分。更详细的功能状态和测试说明见 [`macOS/PORTING.md`](macOS/PORTING.md)。
+如果遇到问题，欢迎[提 Issue](https://github.com/pchan-ame/Dev-Cpp-macOS/issues)。写上 macOS 版本、芯片型号、按了哪几个键以及实际的报错。如果只用十几行代码就能复现，直接贴出来最方便。
 
-反馈问题时，请附上 macOS 版本、芯片类型（Apple 芯片或 Intel）以及相关的构建或 Console 输出。界面问题最好也附截图。
-
-## 许可证和致谢
-
-原始 Dev-C++ 项目采用 GPL v2。新增的 macOS 移植代码标注为 GPL-2.0-or-later。第三方组件仍遵循各自的许可证和版权声明，详情见 `LICENSE`、`COPYING.txt` 和相关目录。
-
-这是 Embarcadero Dev-C++ 的非官方社区移植版。原始 Windows 版 README 和功能历史保留在 [`README-Windows.md`](README-Windows.md) 中。Embarcadero 版延续了 Bloodshed 和 Orwell Dev-C++ 项目。
+[项目许可与致谢](README.md#许可与致谢--license) · [原版 Windows README](README-Windows.md)
