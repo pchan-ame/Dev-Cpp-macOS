@@ -2,7 +2,7 @@
 
 [下载最新版 DMG](https://github.com/pchan-ame/Dev-Cpp-macOS/releases/latest) · [使用说明](README.zh-CN.md) · [English](#english)
 
-在 Mac 上写一道 C++ 题，建个 `main.cpp`，写完按 F11，跟以前在 Windows 上用 Dev-C++ 一样。不用先建个工程。
+和 Windows 版一样，打开 `main.cpp`，按 F11 就能编译运行，不用先建工程。
 
 这是 Embarcadero Dev-C++ 6.3 的非官方 macOS 版。界面用 Swift 和 AppKit 重写，编译和调试用的是 Mac 上的 Clang 和 LLDB。写普通的 C/C++ 程序不用装 Wine。
 
