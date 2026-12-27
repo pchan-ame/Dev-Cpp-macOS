@@ -13,7 +13,7 @@ pkgbuild \
   --component-plist "$stage/components.plist" \
   --install-location / \
   --identifier org.dev-cpp.DevCpp63 \
-  --version 6.3.2 \
+  --version 6.3.3 \
   "$stage/Dev-C++-6.3-macOS.pkg"
 cp build/DevCpp.icns "$stage/.VolumeIcon.icns"
 SetFile -a C "$stage"

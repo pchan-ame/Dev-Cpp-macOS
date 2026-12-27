@@ -5,8 +5,8 @@
 <key>CFBundleName</key><string>Dev-C++</string>
 <key>CFBundleDisplayName</key><string>Dev-C++</string>
 <key>CFBundleIdentifier</key><string>org.devcpp.macport.ide</string>
-<key>CFBundleVersion</key><string>6301</string>
-<key>CFBundleShortVersionString</key><string>6.3.1</string>
+<key>CFBundleVersion</key><string>6303</string>
+<key>CFBundleShortVersionString</key><string>6.3.3</string>
 <key>CFBundleIconFile</key><string>DevCpp.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
