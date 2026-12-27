@@ -1,31 +1,51 @@
-# 在 Mac 上用 Dev-C++
+# Dev-C++ for macOS 使用指南
 
-[返回首页](README.md) · [English](README.md#english) · [下载安装包](https://github.com/pchan-ame/Dev-Cpp-macOS/releases/latest)
+[安装](README.md#安装) · [English](README.md#english) · [反馈问题](https://github.com/pchan-ame/Dev-Cpp-macOS/issues)
 
-第一次用的话，跟着[首页的例子](README.md)跑一遍就行。这里记几个从 Windows 换到 Mac 以后容易碰到的问题。
+## 运行示例
 
-## 写代码时常用的几个操作
+新建一个文件，保存为 `main.cpp`：
 
-- **F11** 编译运行。如果按了以后桌面上的窗口都让开了，试试 **Fn + F11**，或者直接点工具栏里的「编译运行」。
-- **Shift + 单击** `#include <iostream>` 里的 `iostream`，可以在新标签页里看头文件。
-- 选中几行代码，按 **Shift + /**，每行前面就会加上 `//`。再按一次去掉。空行会留着，原来的缩进也不会变。
-- 按住 **Shift** 滚动鼠标滚轮，或者在触控板上双指捏合，可以调整编辑器字号。
+```cpp
+#include <iostream>
 
-同时打开好几个文件时，先点到想运行的那个标签页。编译单个文件时，旁边新建的草稿不用保存。编译工程时，工程里的改动会一起保存。
+int main() {
+    int a, b;
+    std::cin >> a >> b;
+    std::cout << a + b << '\n';
+    return 0;
+}
+```
 
-## 程序跑完了，文件在哪里？
+按 **F11**，在下方的控制台输入 `1 2`，回车。程序会输出 `3`，接着显示运行时间和返回值。
 
-比如你把源码存成了 `~/Desktop/练习/sum.cpp`，编译后，同一个文件夹里会多出一个 `sum`。如果用的是 `.dev` 工程，先看看工程有没有设置 `ExeOutput`。编译过程中产生的中间文件放在 `.devcpp-mac` 里。
+如果按 F11 看到的是桌面，试试 **Fn + F11**，或者点工具栏里的「编译运行」。
 
-在 Dev-C++ 里按 F11，程序在下方的控制台里运行，可以直接输入数据。运行结束后，输出、耗时和返回值都留在原地。
+## 常用快捷键
 
-在 Finder 里双击 `sum`，打开的则是系统自带的「终端」。开头的 `Last login` 和最后的 `Saving session` 是终端打印的，不用回去找是哪行 `cout` 写的。
+| 操作 | 快捷键 |
+| --- | --- |
+| 编译 / 运行 / 编译运行 | F9 / F10 / F11 |
+| 设置或取消断点 | F4 |
+| 开始调试或继续运行 | F5 |
+| 停止 | F6 |
+| 打开头文件 | 按住 Shift，单击 `#include` 中的文件名 |
+| 注释或取消注释 | 选中代码，按 Shift + / |
+| 调整字号 | Shift + 鼠标滚轮，或在触控板上双指捏合 |
 
-## 以前的工程还能打开吗？
+## 编译输出
 
-可以先打开 `.dev` 试试。常用设置能读出来，但原来指向 `C:\` 的路径、Windows 专用的库和编译参数需要自己检查。Visual Studio 和 Code::Blocks 工程也能导入一部分设置。
+单独编译 `main.cpp` 时，可执行文件 `main` 就在源码旁边。其他标签页里没保存的草稿不影响这次编译。编译整个工程时，会先保存工程里的改动；如果设置了 `ExeOutput`，生成的程序会放在指定目录。中间文件在 `.devcpp-mac` 里。
 
-Mac 版用 Clang 编译、LLDB 调试。要生成 Windows 程序，可以另外配置 TDM-GCC 和 Wine，目前只支持部分目标，安装包里没带这两样东西。具体支持到哪一步，见[移植记录](macOS/PORTING.md)。
+按 F11 运行时，输出会留在 Dev-C++ 的控制台里。如果在 Finder 中双击 `main`，macOS 会打开「终端」。这时看到的 `Last login` 和 `Saving session` 来自终端，和程序本身无关。
+
+## Windows 工程兼容性
+
+打开 `.dev` 工程后，先检查头文件和库的路径。像 `C:\include` 这样的路径要改成 Mac 上的实际目录，或者改用相对路径。Visual Studio 和 Code::Blocks 工程目前只能导入部分设置。
+
+- Apple Clang 默认不带 `bits/stdc++.h`。按需引入标准头文件即可，比如上面的例子只用到了 `iostream`。
+- `windows.h` 属于 Windows SDK。要编译成 Mac 程序，需要替换代码里用到的 Windows API。
+- 要生成 Windows 程序，可以另外配置 TDM-GCC 和 Wine。安装包里不含这两项工具，目前支持的功能见[移植说明](macOS/PORTING.md)。
 
 ## 测试和打包
 
@@ -40,8 +60,10 @@ make -C macOS verify   # 生成 DMG，解开安装包，检查里面的应用并
 
 后两条会打开窗口，需要在登录后的 Mac 桌面上运行。打好的 `Dev-C++-6.3-macOS.dmg` 在仓库根目录。
 
-目前在 Apple 芯片的 Mac 上做过测试，Intel 版通过 Rosetta 运行，还没在 Intel 真机上测过。
+测试用的是 Apple 芯片的 Mac。x86_64 版本通过了 Rosetta 下的界面测试，尚未在 Intel Mac 上实测。
 
-如果遇到问题，欢迎[提 Issue](https://github.com/pchan-ame/Dev-Cpp-macOS/issues)。写上 macOS 版本、芯片型号、按了哪几个键以及实际的报错。如果只用十几行代码就能复现，直接贴出来最方便。
+## 反馈问题
 
-[项目许可与致谢](README.md#许可与致谢--license) · [原版 Windows README](README-Windows.md)
+[提交 Issue](https://github.com/pchan-ame/Dev-Cpp-macOS/issues) 时，请写上 macOS 版本、芯片型号、复现步骤和报错信息。如果几行代码就能复现，直接贴出来就好。
+
+[许可与致谢](README.md#许可与致谢) · [Windows 版原始说明](README-Windows.md)

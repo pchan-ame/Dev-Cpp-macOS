@@ -1,10 +1,12 @@
-# Dev-C++ 6.3 → macOS：基线与实施顺序
+# Dev-C++ for macOS 移植说明
 
-基线为 Embarcadero/Dev-Cpp，v6.3 (`26c14f051c7a51a276079e0c9c557e83cb0aa1d2`)。用户提供的 NSIS 安装包 SHA-256 为 `9ea2f0237e5c72d485f9fa29def3f0a11c51f8b252f650be533e09a5e2ada247`，包含 Windows IDE 和 TDM-GCC，不能作为 Delphi 源码编译。标签是按发行版匹配的，尚未做二进制可复现性比对。Git 中 `Source/VCL/DevCpp_Icon.ico` 与 `devcpp_Icon.ico` blob 相同，默认 APFS 合并这两个名字；不改写上游索引。
+## 源码与构建环境
+
+移植基于 Embarcadero/Dev-Cpp v6.3 (`26c14f051c7a51a276079e0c9c557e83cb0aa1d2`)。用于对照的 Windows 安装包 SHA-256 为 `9ea2f0237e5c72d485f9fa29def3f0a11c51f8b252f650be533e09a5e2ada247`，包含 Windows IDE 和 TDM-GCC，不能作为 Delphi 源码编译。标签是按发行版匹配的，尚未做二进制可复现性比对。Git 中 `Source/VCL/DevCpp_Icon.ico` 与 `devcpp_Icon.ico` blob 相同，默认 APFS 合并这两个名字；不改写上游索引。
 
 |阶段|依据与方案|验收条件|
 |---|---|---|
-|1. 保留参照|`Source/devcpp.dpr`、`devcpp.dproj` 使用 Win32、VCL、FastMM5、DDetours；`main.pas/.dfm` 依赖窗口消息、VCL 样式与 SynEdit。原构建链保留；单独 Wine 前缀运行附件中的 IDE 和 TDM 工具，作为 Windows 行为对照。|启动、编译、运行及逐项检查 Windows 特性；兼容层不等于原生移植。|
+|1. 保留参照|`Source/devcpp.dpr`、`devcpp.dproj` 使用 Win32、VCL、FastMM5、DDetours；`main.pas/.dfm` 依赖窗口消息、VCL 样式与 SynEdit。原构建链保留；单独 Wine 前缀运行原版 IDE 和 TDM 工具，作为 Windows 行为对照。|启动、编译、运行及逐项检查 Windows 特性；兼容层不等于原生移植。|
 |2. 工程与文件|按 `Project.pas` 的 INI 和 Unit 字段实现 Swift 读写，保留未知字段，处理反斜杠、空格、非 ASCII、BOM、CRLF、旧编码。|用 `Source/Tests/Project`、混合语言、中文路径和异常输入验证，绝不静默丢失不可表示字符。|
 |3. 工具链|按 `Compiler.pas`、`devExec.pas`、`devRun.pas` 拆出编译、链接和进程管理。Clang/Clang++ 生成 Mach-O，libtool 静态库、动态库、Makefile 独立验证。`Debugger.pas`、`DebugReader.pas` 的 GDB 交互改用 LLDB。|成功及失败诊断、重建、输入输出、断点、变量、步进、停止。|
 |4. 桌面端|Swift + AppKit 直接由系统 SDK 构建 .app；按 `main.dfm`、`DataFrm.dfm` 的命令、SVG 与 `Source/Images/screenshot800x600.png` 的面板实现。保留 F4–F12 与 Ctrl，增加 Command；macOS 可能需 Fn。|检查工程/类/调试侧栏、标签、编辑、查找、补全、格式化、控制台、状态栏、菜单与快捷键；在实际窗口验证。|
@@ -30,7 +32,7 @@
 
 - macOS 窗口装饰、字体、工具提示、系统菜单和打印对话框由 AppKit 提供。主菜单结构、图标、面板布局取自上游。欢迎页可切换四种深色背景、编辑器字体与语言；编辑器选项可设置字体系列和字号、自动缩进、花括号缩进、制表符/空格、制表宽度、边栏与行号、保存时清理行尾空格、创建 `.bak` 备份及自动保存。自动保存支持 1–60 分钟间隔、当前文件/全部打开文件/项目文件范围，以及覆盖原文件或按 Unix/格式化时间戳保存副本。环境选项还可设置新项目默认 C/C++、运行时最小化和欢迎页最近文件数量。类向导可生成带 include guard 的头文件及源文件，设置继承、访问级别、构造/析构函数，并可选择将文件加入当前项目。成员函数向导可选择打开工程中的类，为指定访问级别添加普通、静态、虚拟、纯虚或内联成员，并在匹配的 `.cpp/.cc/.cxx` 文件添加定义。成员变量向导支持 private/protected/public 字段、可选 getter/setter 和独立的头文件内联选项，外置访问器写入同目录匹配源文件。类解析采用文本级匹配，复杂宏、原始字符串边界、模板嵌套和命名空间上下文并未达到 Clang AST 的完整准确性。侧栏和底部输出区可拖动调整尺寸并记住位置；视图菜单可把当前文件移到另一栏；可在工具菜单自定义 F1–F12 和 Ctrl 字母组合、管理外部工具（参数支持 <FILE> <DIR> <PROJECT>）。VCL 主题、完整拖拽停靠、其他编辑器首选项及向导细节尚未全部等价。类浏览器可切换当前文件、工程和全部已打开文件，以文本模式列出函数与类，可查看头文件依赖，支持当前文件的简单继承成员，不提供完整继承图。语义补全、类型提示和声明/定义跳转通过系统 clangd 使用当前缓冲区与工程选项；无语义结果时补全回退到词表。工程虚拟文件夹支持新增、改名、删除，右键单元可以移动、重命名、移出工程。
 - 编辑器补充行为已在本轮实现。输入 `{}`、`[]`、`()`、单双引号会自动成对补齐；Shift+点击 `#include` 路径会在编辑器标签打开项目或系统头文件。Shift+滚轮和触控板捏合调整编辑器字号。自动缩进对普通嵌套块和闭合花括号做缩进级别调整，并忽略常见字符串和注释里的花括号。
-- `bash macOS/classic --setup /path/to/Embarcadero_Dev-Cpp_6.3_TDM-GCC_9.2_Setup.exe` 使用指定 SHA-256 的用户安装包，需要 `brew install sevenzip`、可运行 x86_64 程序的系统及网络。它将 Wine 和 TDM 工具安装在 ~/Library/Application Support/DevCpp63。重启应用后可另选 TDM-GCC 9.2 构建 Windows PE，由 Wine 运行。该组件不是 DMG 内置运行时。直接运行 `macOS/classic` 尝试启动 Windows 原版仅作排查：当前测试机 Wine 11 下 devcpp.exe 初始化异常退出 41，不能作为已通过的兼容方案。
+- `bash macOS/classic --setup /path/to/Embarcadero_Dev-Cpp_6.3_TDM-GCC_9.2_Setup.exe` 使用上文指定的 Windows 安装包，需要 `brew install sevenzip`、可运行 x86_64 程序的系统及网络。它将 Wine 和 TDM 工具安装在 ~/Library/Application Support/DevCpp63。重启应用后可另选 TDM-GCC 9.2 构建 Windows PE，由 Wine 运行。该组件不是 DMG 内置运行时。直接运行 `macOS/classic` 尝试启动 Windows 原版仅作排查：当前测试机 Wine 11 下 devcpp.exe 初始化异常退出 41，不能作为已通过的兼容方案。
 - TDM-GCC 模式支持文本编辑 .rc、调用 windres、构建 DLL 和 Win32 示例、执行 Windows 自定义 Makefile（mingw32-make），调试调用随附的 gdb64，控制台程序的性能分析使用 -pg 和 GPROF，报告在 Debug 面板。原生 macOS 控制台项目也支持 Profile，使用系统 `/usr/bin/sample` 在程序运行期间采样，并把报告放入 Debug 面板和工程的 `.devcpp-mac/*/sample.txt`。含非 ASCII 文件名的 Windows 断点可能需要用 GDB 的短路径或函数名指定。可导入 Visual C++ .dsp/.vcxproj 的文件清单、宏、包含目录与部分配置；Code::Blocks 导入支持项目级单元、构建目标、虚拟目录、单元过滤、权重和常用编译/链接选项。MSBuild 的全部条件、目标和自定义命令、可视化资源编辑及 Delphi 插件尚未完整迁移。可用 Windows 虚拟机运行原版处理这些项目；版本控制可用外部客户端。macOS 程序的调试使用 LLDB，未实现 GDB 的全部视图和跟踪语义。运行控制台使用 PTY，支持标准输入、ANSI 颜色与 256 色、回车覆盖、光标定位、擦除/插入/删除行、区域滚动、替代屏幕、备用屏幕光标模式、基础 DECSC/DECRC、终端尺寸变化以及 raw/cbreak 程序的方向键和控制键输入。仍未覆盖完整 VT 状态机，包括宽字符单元格、鼠标报告、全部 DEC 私有模式、状态机边缘语义和完整终端滚动缓冲交互。调试器保持独立管道，以免破坏 LLDB 命令协议。
 - 保留上游 LICENSE、COPYING.txt 及原始版权头；源归档内含完整第三方文件，包括 AStyle/doc/LICENSE.md、Source/VCL 下各组件和 Source/Tools 下 LibTar 的许可证。macOS 子目录为新增的 GPL-2.0-or-later 代码，非上游官方发行版。
 
@@ -38,14 +40,14 @@
 - 工具菜单包含可选的 CMD（Wine）、PowerShell（pwsh）、三个自定义控制台及 CVS 命令入口。pwsh 可位于 /usr/local/bin、/opt/homebrew/bin 或 ~/Library/Application Support/DevCpp63/PowerShell，CVS 可用 `brew install cvs`。本机已安装上述工具；不随 DMG 分发。当前同一时间运行一个任务。LLDB 附加进程需要目标允许调试，未在任意第三方程序上验证。
 - 包管理按 Source/Tools/Packman/File Format.txt 实现 v1 数据文件子集。选择本地 .DevPackage 或包含清单的 .DevPak，将文件安装至 ~/Library/Application Support/DevCpp63/Packages 下独立目录。支持保留清单声明的许可证、核对文件是否存在、卸载、把 include/lib 路径加入当前项目。未执行安装脚本、写入系统目录、自动下载依赖或实现旧版联网升级。原版 Packman 在本机 Wine 下同样异常退出。
 
-## 已做的检查与证据边界
+## 测试范围与限制
 
 - 已在 Apple 芯片 Mac 上通过 `make -C macOS test`：UTF-8/UTF-16/GB18030/Windows-1252/1251、Shift-JIS、Big5、ISO-8859-1 样本、拒绝有损保存、上游 TestProject 语法检查、路径含空格和中文的混合 C/C++ 工程、Makefile、静态库与动态库导出、Clang 错误行号、LLDB 断点/变量/单步/继续，以及 `/usr/bin/sample` 原生采样报告。
 - 本机可选工具链已通过 TDM-GCC 的 Windows Makefile、PE 执行、GDB main 断点和回溯、GPROF 文本报告；原生 `/usr/bin/sample` 采样报告也由自动测试验证。16 个内置模板均以 C++ 模式实例化，抽测 DLL、std::thread、WinAnim 构建并核对位图资源。其余模板未全部执行。上游 StdThread 示例的返回类型、线程 ID 输出及内存释放在生成时调整，原始模板保留。自定义模板保存于 ~/Library/Application Support/DevCpp63/Templates。
 - `make -C macOS packages` 检查测试 DevPak 的递归映射、许可证、缺失文件、卸载与越界路径；另测 .dsp 和 .vcxproj 转换后编译运行，虚拟文件夹及另存工程。`make -C macOS insight` 验证 clangd 对未保存代码的成员补全、声明、定义与类型提示。`make -C macOS smoke` 在中文窗口验证欢迎页、新建与关闭、继承字段、分栏、折叠、编辑、切换标签、设置断点、点击工具栏，编译运行 Hello World，调用 LLDB 并继续到退出，再编译独立的 C 程序测试 TTY、输入、终端尺寸、ANSI 色彩，执行 Profile 动作并生成 sample 报告，并通过系统 ncurses 测试备用屏幕和方向键。GDB 和 GPROF 测试调用相同的工具链命令，未逐个验证所有 GUI 按钮。
 - `Actions.tsv` 从原版 main.dfm 和原生菜单路由产生。151 项中 146 项有原生命令映射，另外 5 项为 3 个未绑定的类浏览器文件夹动作、隐藏的 Donate 和默认禁用的 RunTests。映射表仅记录有无对应命令入口，不说明界面、全部选项或行为等价。尚未完成在真实 Windows 环境逐个功能及截图比对。Universal Binary 的 arm64 和 x86_64 slice 已分别在本机原生与 Rosetta 2 下完成 GUI 冒烟，尚未在实体 Intel Mac 上测试。
 
-## 2026-12-13 检查点
+## 2026-12-13 测试记录
 
 当前源码检查点已加入：
 
